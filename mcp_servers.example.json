@@ -1,0 +1,11 @@
+{
+  "servers": {
+    "erp_demo": {
+      "transport": "stdio",
+      "command": "python",
+      "args": ["plugins/erp_demo_mcp.py"],
+      "trust": "ask",
+      "enabled": true
+    }
+  }
+}

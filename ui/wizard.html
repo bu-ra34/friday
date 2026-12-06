@@ -1,0 +1,713 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>FRIDAY · Kurulum ve Model Sihirbazı</title>
+<style>
+  :root {
+    --bg: #050b14;
+    --panel: #0b1628;
+    --card: #102038;
+    --line: rgba(0, 212, 255, 0.2);
+    --line-strong: rgba(0, 212, 255, 0.5);
+    --cyan: #00d4ff;
+    --cyan-soft: rgba(0, 212, 255, 0.12);
+    --ok: #10b981;
+    --warn: #f59e0b;
+    --err: #ef4444;
+    --text: #e6f2ff;
+    --muted: #8aa4c2;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    background: radial-gradient(circle at 20% 0%, #0d223f 0%, var(--bg) 55%);
+    color: var(--text);
+    min-height: 100vh;
+    padding: 24px 16px 48px;
+  }
+  .wrap { max-width: 1060px; margin: 0 auto; }
+  .header {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 16px; padding: 18px 22px; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 14px; margin-bottom: 18px;
+  }
+  .brand { display: flex; align-items: center; gap: 14px; }
+  .orb {
+    width: 42px; height: 42px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #8bf0ff, var(--cyan) 45%, #004e7a 90%);
+    box-shadow: 0 0 18px rgba(0, 212, 255, 0.45);
+  }
+  .brand h1 { margin: 0; font-size: 19px; letter-spacing: 0.6px; }
+  .brand p { margin: 3px 0 0; font-size: 13px; color: var(--muted); }
+  .stepper { display: flex; flex-wrap: wrap; gap: 8px; }
+  .step-pill {
+    padding: 8px 13px; border-radius: 999px; border: 1px solid var(--line);
+    background: rgba(255,255,255,0.03); color: var(--muted); font-size: 12px; font-weight: 600;
+    cursor: pointer; transition: 0.15s border-color, 0.15s background;
+  }
+  .step-pill.active {
+    border-color: var(--cyan); background: var(--cyan-soft); color: var(--text);
+  }
+  .panel {
+    display: none; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 14px; padding: 22px;
+  }
+  .panel.active { display: block; }
+  h2 { margin: 0 0 6px; font-size: 18px; }
+  .sub { margin: 0 0 18px; font-size: 13px; color: var(--muted); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(285px, 1fr)); gap: 14px; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 15px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .card.recommended { border-color: var(--line-strong); box-shadow: 0 0 16px rgba(0, 212, 255, 0.14); }
+  .card.selected { border-color: var(--ok); }
+  .metric-k { font-size: 11px; text-transform: uppercase; letter-spacing: 0.8px; color: var(--muted); }
+  .metric-v { font-size: 20px; font-weight: 700; color: var(--cyan); margin-top: 4px; }
+  .badge-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .badge {
+    font-size: 11px; padding: 3px 8px; border-radius: 999px; font-weight: 600;
+    border: 1px solid var(--line); background: rgba(0,212,255,0.08); color: var(--cyan);
+  }
+  .badge.ok { border-color: rgba(16,185,129,0.5); background: rgba(16,185,129,0.14); color: #6ee7b7; }
+  .badge.warn { border-color: rgba(245,158,11,0.5); background: rgba(245,158,11,0.14); color: #fcd34d; }
+  .btn {
+    border: 1px solid var(--line-strong); background: var(--cyan-soft); color: var(--text);
+    padding: 8px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer;
+    text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  }
+  .btn:hover { background: rgba(0, 212, 255, 0.22); }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-primary { background: var(--cyan); color: #041322; border-color: var(--cyan); }
+  .btn-primary:hover { background: #4de3ff; }
+  .btn-ok { background: rgba(16, 185, 129, 0.22); border-color: var(--ok); color: #a7f3d0; }
+  .btn-danger { background: rgba(239, 68, 68, 0.18); border-color: var(--err); color: #fecaca; }
+  .btn-ghost { background: transparent; border-color: var(--line); color: var(--muted); }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .between { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
+  .checklist { display: grid; gap: 8px; margin-top: 12px; }
+  .chk {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 9px 12px; border-radius: 8px; background: rgba(255,255,255,0.03);
+    border: 1px solid rgba(255,255,255,0.06); font-size: 13px;
+  }
+  .dl-box {
+    display: none; margin: 14px 0; padding: 14px; border-radius: 10px;
+    background: #0a1f36; border: 1px solid var(--cyan);
+  }
+  .dl-box.show { display: block; }
+  .bar-bg { height: 10px; border-radius: 999px; background: rgba(255,255,255,0.09); overflow: hidden; margin: 8px 0; }
+  .bar-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #0099cc, #00e5ff); transition: width 0.2s; }
+  .log-box {
+    margin-top: 10px; background: #040912; border: 1px solid var(--line); border-radius: 8px;
+    padding: 10px; font-family: Consolas, monospace; font-size: 12px; color: #b7d3f2;
+    max-height: 150px; overflow-y: auto; white-space: pre-wrap;
+  }
+  .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+  label.fld { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--muted); }
+  input[type="text"], input[type="password"], select {
+    background: #061120; border: 1px solid var(--line); color: var(--text);
+    border-radius: 8px; padding: 9px 10px; font-size: 13px; width: 100%;
+  }
+  .check-line {
+    display: flex; align-items: center; gap: 10px; padding: 11px 12px; border-radius: 10px;
+    background: var(--card); border: 1px solid var(--line); font-size: 13px; cursor: pointer;
+  }
+  .footer-nav {
+    margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--line);
+    display: flex; justify-content: space-between; align-items: center; gap: 10px;
+  }
+  .toast {
+    position: fixed; bottom: 18px; right: 18px; padding: 10px 16px; border-radius: 10px;
+    background: #0d243f; border: 1px solid var(--cyan); color: var(--text); font-size: 13px;
+    display: none; z-index: 99;
+  }
+  .toast.show { display: block; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="header">
+    <div class="brand">
+      <div class="orb" aria-hidden="true"></div>
+      <div>
+        <h1>FRIDAY Kurulum &amp; HuggingFace Sihirbazı</h1>
+        <p>%100 yerel yapay zekâ ve kurumsal otomasyon kurulumunu birkaç adımda tamamlayın</p>
+      </div>
+    </div>
+    <nav class="stepper" aria-label="Kurulum Adımları">
+      <button type="button" class="step-pill active" data-step="1">1. Sistem &amp; Paketler</button>
+      <button type="button" class="step-pill" data-step="2">2. Modeller &amp; HF</button>
+      <button type="button" class="step-pill" data-step="3">3. Ayarlar &amp; ERP</button>
+      <button type="button" class="step-pill" data-step="4">4. Aramalar</button>
+      <button type="button" class="step-pill" data-step="5">5. Hazır</button>
+    </nav>
+  </header>
+
+  <section id="step1" class="panel active">
+    <h2>1. Donanım Algılama ve Paket Kontrolü</h2>
+    <p class="sub">Sisteminiz otomatik tarandı. Gerekli Python paketlerini tek tıkla kurabilirsiniz.</p>
+    <div id="wizHwGrid" class="grid"></div>
+    <div id="wizDoctorList" class="checklist"></div>
+    <div class="row" style="margin-top: 14px;">
+      <button type="button" id="wizPipBtn" class="btn btn-primary">Python Paketlerini Kur (pip install)</button>
+      <a id="wizLlamaLink" class="btn" target="_blank" rel="noopener noreferrer">llama.cpp Windows CUDA İndir</a>
+      <button type="button" id="wizRefreshBtn" class="btn btn-ghost">Yeniden Tara</button>
+    </div>
+    <div id="wizPipLog" class="log-box" style="display:none;"></div>
+    <div class="footer-nav">
+      <span></span>
+      <button type="button" class="btn btn-primary" data-goto="2">İleri: Model Seçimi →</button>
+    </div>
+  </section>
+
+  <section id="step2" class="panel">
+    <h2>2. Yerel Model &amp; HuggingFace İndirme</h2>
+    <p class="sub">Donanımınıza önerilen 3 modelden birini seçip HuggingFace üzerinden kaldığı yerden devam eden indirmeyle indirebilirsiniz.</p>
+
+    <div id="wizDlBox" class="dl-box">
+      <div class="between">
+        <strong id="wizDlTitle">İndiriliyor...</strong>
+        <button type="button" id="wizDlCancelBtn" class="btn btn-danger">İndirmeyi İptal Et</button>
+      </div>
+      <div class="bar-bg"><div id="wizDlBar" class="bar-fill"></div></div>
+      <div class="between" style="font-size:12px;color:var(--muted);">
+        <span id="wizDlStats">0%</span>
+        <span id="wizDlSpeed"></span>
+      </div>
+    </div>
+
+    <div id="wizModelGrid" class="grid-3"></div>
+
+    <h3 style="margin:20px 0 8px;font-size:15px;">Opsiyonel Görme &amp; Türkçe Ses Paketleri</h3>
+    <div id="wizAddonGrid" class="grid"></div>
+
+    <div class="card" style="margin-top:16px;">
+      <div class="between">
+        <strong>Özel HuggingFace GGUF İndir</strong>
+        <span class="badge">HTTPS · Doğrulanmış HF</span>
+      </div>
+      <form id="wizCustomForm" class="form-grid">
+        <label class="fld">
+          HuggingFace Repo veya Tam URL
+          <input type="text" id="wizCustomUrl" placeholder="Örn: unsloth/Qwen3-14B-GGUF veya https://huggingface.co/...">
+        </label>
+        <label class="fld">
+          GGUF Dosya Adı (Repo yazdıysanız gerekli)
+          <input type="text" id="wizCustomFile" placeholder="Örn: Qwen3-14B-Q4_K_M.gguf">
+        </label>
+        <label class="fld">
+          HF Token (yalnızca özel depolar için, diske kaydedilmez)
+          <input type="password" id="wizCustomToken" placeholder="hf_... (isteğe bağlı)">
+        </label>
+        <div class="row" style="align-items:flex-end;">
+          <button type="submit" id="wizCustomBtn" class="btn btn-primary" style="width:100%;">Özel Modeli İndir</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="footer-nav">
+      <button type="button" class="btn btn-ghost" data-goto="1">← Geri</button>
+      <button type="button" class="btn btn-primary" data-goto="3">İleri: Ayarlar &amp; ERP →</button>
+    </div>
+  </section>
+
+  <section id="step3" class="panel">
+    <h2>3. Performans, Efor ve Kurumsal Demo ERP</h2>
+    <p class="sub">Varsayılan çalışma profilini ve tek tıkla demo ERP / kısayol seçeneklerini belirleyin.</p>
+    <div class="form-grid">
+      <label class="fld">
+        Aktif GGUF Modeli
+        <select id="wizSelectGguf"></select>
+      </label>
+      <label class="fld">
+        Performans Profili (RAM / Bağlam)
+        <select id="wizSelectMode">
+          <option value="hafif">Hafif · 16GB Tasarruf (32K)</option>
+          <option value="dengeli">Dengeli · 64K (Önerilen)</option>
+          <option value="zirve">Zirve · 128K (Yüksek RAM)</option>
+        </select>
+      </label>
+      <label class="fld">
+        Varsayılan Efor Seviyesi
+        <select id="wizSelectEffort">
+          <option value="low">Low · Hızlı</option>
+          <option value="medium">Medium · Dengeli (Varsayılan)</option>
+          <option value="high">High · Derin</option>
+          <option value="xhigh">XHigh · Uzman</option>
+          <option value="ultra">Ultra · Maksimum</option>
+        </select>
+      </label>
+    </div>
+
+    <div class="grid" style="margin-top:14px;">
+      <label class="fld">
+        Adınız / hitabınız (FRIDAY arayanlara sizi böyle tanıtır; ör. "Ayşe Hanım". Boş: "telefon sahibi")
+        <input type="text" id="wizOwnerName" maxlength="60" placeholder="Ör: Ayşe Hanım">
+      </label>
+    </div>
+
+    <div class="grid" style="margin-top:14px;">
+      <label class="check-line">
+        <input type="checkbox" id="wizDemoMcp">
+        <span>Demo ERP / Cari MCP eklentisini etkinleştir (<code>mcp_servers.json</code>)</span>
+      </label>
+      <label class="check-line">
+        <input type="checkbox" id="wizShortcut">
+        <span>Windows Masaüstüne <strong>FRIDAY.lnk</strong> kısayolu ekle</span>
+      </label>
+    </div>
+
+    <div class="row" style="margin-top:16px;">
+      <button type="button" id="wizSaveBtn" class="btn btn-primary">Ayarları Kaydet ve Sonraki Adıma Geç</button>
+    </div>
+
+    <div class="footer-nav">
+      <button type="button" class="btn btn-ghost" data-goto="2">← Geri</button>
+      <button type="button" class="btn btn-ghost" data-goto="4">Atla: Aramalar →</button>
+    </div>
+  </section>
+
+  <section id="step4" class="panel">
+    <h2>4. WhatsApp Aramaları (isteğe bağlı)</h2>
+    <p class="sub">FRIDAY'in sizin yerinize WhatsApp'tan arama yapabilmesi ve meşgulken aramaları cevaplayabilmesi için gerekenleri FRIDAY kendisi kurar: ses ve otomasyon kütüphaneleri, sanal ses kablosu (VB-Audio, imzası doğrulanarak), WhatsApp Desktop ve WhatsApp'ın mikrofon ayarı (varsayılan mikrofonunuz değişmez). Sizden yalnız Windows yönetici onayına (UAC) "Evet" demeniz ve WhatsApp girişi yoksa QR okutmanız istenir.</p>
+    <div class="row">
+      <button type="button" id="wizCallSetupBtn" class="btn btn-primary">WhatsApp aramalarını kur</button>
+    </div>
+    <div id="wizCallQr" class="card" style="display:none;margin-top:12px;font-weight:600;"></div>
+    <div id="wizCallLog" class="log-box" style="display:none;"></div>
+    <div class="footer-nav">
+      <button type="button" class="btn btn-ghost" data-goto="3">← Geri</button>
+      <button type="button" class="btn btn-ghost" data-goto="5">İleri: Hazır →</button>
+    </div>
+  </section>
+
+  <section id="step5" class="panel">
+    <h2>5. Kurulum Özeti ve Başlatma</h2>
+    <p class="sub">FRIDAY kullanıma hazır. Aşağıdaki özetten durumu kontrol edip doğrudan başlatabilirsiniz.</p>
+    <div id="wizSummaryBox" class="checklist"></div>
+    <div class="row" style="margin-top:18px;">
+      <button type="button" id="wizLaunchBtn" class="btn btn-ok">FRIDAY'i Başlat (start_friday.bat)</button>
+      <button type="button" class="btn btn-ghost" data-goto="2">Model Sayfasına Dön</button>
+    </div>
+    <div class="card" style="margin-top:16px;">
+      <h3 style="margin:0 0 8px;font-size:15px;">Telefonu Bağla (isteğe bağlı)</h3>
+      <p class="sub">FRIDAY'e telefondan her yerden ulaşın. Tailscale'i kurar/bağlar ve telefonla okutacağınız QR kodu gösterir. Rehber: docs/TELEFON_KURULUMU.md</p>
+      <button type="button" id="wizPhoneBtn" class="btn">Telefonu Bağla (telefon_bagla.bat)</button>
+    </div>
+    <div class="footer-nav">
+      <button type="button" class="btn btn-ghost" data-goto="4">← Geri</button>
+      <span style="font-size:12px;color:var(--muted);">Kurumsal rehber: docs/KURUMSAL_OTOMASYON.md</span>
+    </div>
+  </section>
+</div>
+
+<div id="wizToast" class="toast" role="status"></div>
+
+<script>
+(() => {
+  const tokenMeta = document.querySelector('meta[name="wizard-token"]');
+  const TOKEN = tokenMeta ? tokenMeta.getAttribute('content') : '';
+  let state = null;
+  let selectedGguf = '';
+  let pollTimer = null;
+  let _wizInitDone = false;
+  const _dirty = { gguf: false, mode: false, effort: false, demoMcp: false };
+
+  function showToast(msg) {
+    const el = document.getElementById('wizToast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(el._t);
+    el._t = setTimeout(() => el.classList.remove('show'), 3600);
+  }
+
+  function gotoStep(num) {
+    document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === 'step' + num));
+    document.querySelectorAll('.step-pill').forEach(b => b.classList.toggle('active', b.dataset.step === String(num)));
+  }
+
+  document.querySelectorAll('[data-step]').forEach(b => b.addEventListener('click', () => gotoStep(b.dataset.step)));
+  document.querySelectorAll('[data-goto]').forEach(b => b.addEventListener('click', () => gotoStep(b.dataset.goto)));
+
+  async function postJson(url, payload) {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Wizard-Token': TOKEN
+      },
+      body: JSON.stringify(payload || {})
+    });
+    const data = await res.json();
+    if (!res.ok || data.ok === false) {
+      throw new Error(data.error || data.message || ('HTTP ' + res.status));
+    }
+    return data;
+  }
+
+  function el(tag, cls, text) {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  }
+
+  function fmtBytes(b) {
+    const n = Number(b || 0);
+    if (n >= 1e9) return (n / 1e9).toFixed(2) + ' GB';
+    if (n >= 1e6) return (n / 1e6).toFixed(1) + ' MB';
+    return Math.round(n / 1024) + ' KB';
+  }
+
+  function renderHardwareAndDoctor(s) {
+    const hw = s.hardware || {};
+    const grid = document.getElementById('wizHwGrid');
+    grid.replaceChildren();
+    const cards = [
+      ['Sistem RAM', (hw.ram_gb || '?') + ' GB'],
+      ['Boş Disk Alanı', (hw.free_disk_gb || '?') + ' GB'],
+      ['İşlemci Çekirdeği', String(hw.cpu_cores || '?')],
+      ['Ekran Kartı (GPU)', hw.gpu_name ? (hw.gpu_name + (hw.vram_gb ? ' · ' + hw.vram_gb + ' GB' : '')) : 'CPU / Paylaşımlı']
+    ];
+    cards.forEach(([k, v]) => {
+      const c = el('div', 'card');
+      c.append(el('div', 'metric-k', k), el('div', 'metric-v', v));
+      grid.appendChild(c);
+    });
+
+    const doc = s.doctor || {};
+    const list = document.getElementById('wizDoctorList');
+    list.replaceChildren();
+    const coreMiss = (doc.core_deps || []).filter(d => !d.installed).map(d => d.package);
+    const optMiss = (doc.optional_deps || []).filter(d => !d.installed).map(d => d.package);
+    const bk = doc.backends || {};
+    const rows = [
+      ['Python Sürümü', doc.python && doc.python.ok ? ('OK · ' + doc.python.version) : 'Eksik / Eski', !!(doc.python && doc.python.ok)],
+      ['Çekirdek Python Paketleri', coreMiss.length ? ('Eksik: ' + coreMiss.join(', ')) : 'Tümü Kurulu', coreMiss.length === 0],
+      ['Opsiyonel Ses/Belge/Tarayıcı', optMiss.length ? ('Eksik: ' + optMiss.join(', ')) : 'Tümü Kurulu', optMiss.length === 0],
+      ['Yerel Çıkarım (llama-server / Ollama)', bk.llama_server_exe ? ('llama-server hazır (' + bk.gguf_count + ' GGUF)') : (bk.ollama_in_path ? 'Ollama hazır' : 'llama.cpp indirilmeli'), !!bk.any_ready],
+      ['Gizlilik & .gitignore Koruması', doc.security && doc.security.ok ? 'Doğrulandı' : 'Eksik kural var', !!(doc.security && doc.security.ok)]
+    ];
+    rows.forEach(([label, statusText, ok]) => {
+      const row = el('div', 'chk');
+      row.append(el('span', '', label), el('span', 'badge ' + (ok ? 'ok' : 'warn'), statusText));
+      list.appendChild(row);
+    });
+
+    const llamaLink = document.getElementById('wizLlamaLink');
+    llamaLink.href = s.llama_release_url || 'https://github.com/ggml-org/llama.cpp/releases';
+
+    const pip = s.pip_job || {};
+    const pipLog = document.getElementById('wizPipLog');
+    const pipBtn = document.getElementById('wizPipBtn');
+    pipBtn.disabled = pip.status === 'running';
+    pipBtn.textContent = pip.status === 'running' ? 'Paketler Kuruluyor...' : 'Python Paketlerini Kur (pip install)';
+    if (pip.log && pip.log.length) {
+      pipLog.style.display = 'block';
+      pipLog.textContent = pip.log.join('\n');
+      pipLog.scrollTop = pipLog.scrollHeight;
+    }
+  }
+
+  function renderDownload(dl) {
+    const box = document.getElementById('wizDlBox');
+    if (!dl || dl.status === 'idle') {
+      box.classList.remove('show');
+      return;
+    }
+    box.classList.add('show');
+    document.getElementById('wizDlTitle').textContent = (dl.title || dl.filename || 'İndirme') + ' — ' + dl.status.toUpperCase();
+    document.getElementById('wizDlBar').style.width = Math.min(100, Number(dl.percent || 0)) + '%';
+    const totStr = dl.total ? fmtBytes(dl.total) : '?';
+    document.getElementById('wizDlStats').textContent = (dl.percent || 0) + '% (' + fmtBytes(dl.downloaded) + ' / ' + totStr + ')';
+    const sp = dl.speed_bps ? ((dl.speed_bps / 1e6).toFixed(1) + ' MB/s') : (dl.error || '');
+    const eta = dl.eta_sec != null && dl.status === 'downloading' ? (' · ~' + dl.eta_sec + ' sn') : '';
+    document.getElementById('wizDlSpeed').textContent = sp + eta;
+    document.getElementById('wizDlCancelBtn').style.display = dl.status === 'downloading' ? 'inline-flex' : 'none';
+  }
+
+  function renderModelsAndAddons(s) {
+    const mgrid = document.getElementById('wizModelGrid');
+    mgrid.replaceChildren();
+    const sel = document.getElementById('wizSelectGguf');
+    sel.replaceChildren();
+    const busy = s.download && s.download.status === 'downloading';
+
+    if (!selectedGguf && !_dirty.gguf) {
+      const rec = (s.models || []).find(m => m.id === s.recommended_id);
+      selectedGguf = (s.prefs && s.prefs.gguf) || (rec && rec.filename) || ((s.models && s.models[0] && s.models[0].filename) || '');
+    }
+
+    (s.models || []).forEach(m => {
+      const opt = el('option', '', m.filename + (m.installed ? ' (Kurulu)' : ' (İndirilmeli)'));
+      opt.value = m.filename;
+      sel.appendChild(opt);
+
+      const isRec = m.id === s.recommended_id;
+      const isActive = m.filename === selectedGguf;
+      const c = el('div', 'card' + (isRec ? ' recommended' : '') + (isActive ? ' selected' : ''));
+      const bRow = el('div', 'badge-row');
+      bRow.appendChild(el('span', 'badge', m.badge || 'GGUF'));
+      if (isRec) bRow.appendChild(el('span', 'badge ok', 'Sisteminize Önerilen'));
+      bRow.appendChild(el('span', 'badge ' + (m.installed ? 'ok' : 'warn'), m.installed ? 'Kurulu' : (m.size_gb + ' GB')));
+
+      const title = el('strong', '', m.name);
+      const desc = el('div', '', m.desc);
+      desc.style.fontSize = '12.5px';
+      desc.style.color = 'var(--muted)';
+      const meta = el('div', '', 'Min RAM: ' + m.min_ram_gb + ' GB · Dosya: ' + m.filename);
+      meta.style.fontSize = '11.5px';
+      meta.style.color = 'var(--muted)';
+
+      const actions = el('div', 'row');
+      if (!m.custom && m.url) {
+        const dlBtn = el('button', 'btn btn-primary', m.installed ? 'Yeniden / Onar' : 'HuggingFace’ten İndir');
+        dlBtn.type = 'button';
+        dlBtn.disabled = busy;
+        dlBtn.addEventListener('click', async () => {
+          try {
+            await postJson('/api/download', { item_id: m.id });
+            showToast('İndirme başlatıldı: ' + m.filename);
+            await refresh();
+          } catch (e) { showToast('Hata: ' + e.message); }
+        });
+        actions.appendChild(dlBtn);
+      }
+      const pickBtn = el('button', isActive ? 'btn btn-ok' : 'btn', isActive ? 'Seçili Model ✓' : 'Aktif Seç');
+      pickBtn.type = 'button';
+      pickBtn.addEventListener('click', () => {
+        selectedGguf = m.filename;
+        _dirty.gguf = true;
+        if (m.perf_mode && !_dirty.mode) {
+          document.getElementById('wizSelectMode').value = m.perf_mode;
+        }
+        renderModelsAndAddons(state);
+        renderSummary(state);
+        showToast('Seçildi: ' + m.filename);
+      });
+      actions.appendChild(pickBtn);
+
+      if (m.repo_url) {
+        const hfA = el('a', 'btn btn-ghost', 'HF Sayfası');
+        hfA.href = m.repo_url;
+        hfA.target = '_blank';
+        hfA.rel = 'noopener noreferrer';
+        actions.appendChild(hfA);
+      }
+
+      c.append(bRow, title, desc, meta, actions);
+      mgrid.appendChild(c);
+    });
+
+    if (selectedGguf) sel.value = selectedGguf;
+
+    const agrid = document.getElementById('wizAddonGrid');
+    agrid.replaceChildren();
+    (s.addons || []).forEach(ad => {
+      const c = el('div', 'card');
+      const top = el('div', 'between');
+      top.append(el('strong', '', ad.title), el('span', 'badge ' + (ad.installed ? 'ok' : 'warn'), ad.installed ? 'Kurulu' : (ad.size_gb + ' GB')));
+      const desc = el('div', '', ad.desc);
+      desc.style.fontSize = '12.5px';
+      desc.style.color = 'var(--muted)';
+      const btn = el('button', 'btn', ad.installed ? 'Yeniden İndir' : 'HuggingFace’ten İndir');
+      btn.type = 'button';
+      btn.disabled = busy;
+      btn.addEventListener('click', async () => {
+        try {
+          await postJson('/api/download', { addon_id: ad.id });
+          showToast('Paket indiriliyor: ' + ad.title);
+          await refresh();
+        } catch (e) { showToast('Hata: ' + e.message); }
+      });
+      c.append(top, desc, btn);
+      agrid.appendChild(c);
+    });
+  }
+
+  function renderSummary(s) {
+    const prefs = s.prefs || {};
+    const doc = s.doctor || {};
+    const bk = doc.backends || {};
+    const box = document.getElementById('wizSummaryBox');
+    box.replaceChildren();
+    const chosenGguf = selectedGguf || prefs.gguf || '';
+    const hasLlama = !!bk.llama_server_exe;
+    const hasGguf = Number(bk.gguf_count || 0) > 0;
+    const hasOllama = !!bk.ollama_in_path;
+    const ready = !!(doc.ready_to_run != null ? doc.ready_to_run : (doc.ok && bk.any_ready));
+    const curMode = document.getElementById('wizSelectMode').value || prefs.mode || 'dengeli';
+    const curEffort = document.getElementById('wizSelectEffort').value || prefs.effort || 'medium';
+    const items = [
+      ['Seçili Yerel Model', chosenGguf || 'Henüz seçilmedi', !!chosenGguf],
+      ['llama-server.exe', hasLlama ? 'Hazır (llama/llama-server.exe)' : (hasOllama ? 'Eksik (Ollama yedek mevcut)' : 'Eksik — Adım 1’den llama.cpp indirin'), hasLlama],
+      ['LLM Model Dosyası (.gguf)', hasGguf ? (bk.gguf_count + ' model kurulu') : 'Eksik — Adım 2’den bir GGUF indirin', hasGguf],
+      ['Performans & Efor', curMode + ' / ' + curEffort, true],
+      ['Demo ERP / Cari MCP', s.mcp_active ? 'Etkin (mcp_servers.json)' : 'Kapalı', !!s.mcp_active],
+      ['Çalışmaya Hazır Durum', ready ? 'HAZIR' : 'Eksikler var (llama-server.exe veya LLM .gguf eksik)', ready]
+    ];
+    items.forEach(([k, v, isOk]) => {
+      const row = el('div', 'chk');
+      row.append(el('span', '', k), el('span', 'badge ' + (isOk ? 'ok' : 'warn'), v));
+      box.appendChild(row);
+    });
+  }
+
+  function renderCallSetup(cs) {
+    const btn = document.getElementById('wizCallSetupBtn');
+    const qr = document.getElementById('wizCallQr');
+    const log = document.getElementById('wizCallLog');
+    cs = cs || {};
+    if (cs.available === false) {
+      btn.disabled = true;
+      log.style.display = 'block';
+      log.textContent = 'Arama kurulumu yüklenemedi: ' + (cs.error || '') + ' — önce 1. adımdaki Python paketlerini kurun.';
+      return;
+    }
+    btn.disabled = !!cs.running;
+    btn.textContent = cs.running ? 'Kuruluyor...' : (cs.done && cs.ok ? 'Tekrar denetle' : 'WhatsApp aramalarını kur');
+    qr.style.display = cs.qr ? 'block' : 'none';
+    qr.textContent = cs.qr || '';
+    const text = cs.done ? (cs.text || '') : (cs.log || []).join('\n');
+    log.style.display = text ? 'block' : 'none';
+    log.textContent = text;
+    log.scrollTop = log.scrollHeight;
+  }
+
+  async function refresh() {
+    const res = await fetch('/api/state', {
+      headers: { 'X-Wizard-Token': TOKEN }
+    });
+    if (!res.ok) {
+      throw new Error('HTTP ' + res.status);
+    }
+    state = await res.json();
+    renderHardwareAndDoctor(state);
+    renderDownload(state.download);
+    renderModelsAndAddons(state);
+    if (!_wizInitDone) {
+      if (state.prefs) {
+        if (state.prefs.mode && !_dirty.mode) document.getElementById('wizSelectMode').value = state.prefs.mode;
+        if (state.prefs.effort && !_dirty.effort) document.getElementById('wizSelectEffort').value = state.prefs.effort;
+        if (typeof state.prefs.owner_name === 'string') document.getElementById('wizOwnerName').value = state.prefs.owner_name;
+      }
+      if (!_dirty.demoMcp) {
+        document.getElementById('wizDemoMcp').checked = !!state.mcp_active;
+      }
+      _wizInitDone = true;
+    }
+    renderSummary(state);
+    renderCallSetup(state.call_setup);
+
+    const activeJob = (state.download && state.download.status === 'downloading') ||
+                      (state.pip_job && state.pip_job.status === 'running') ||
+                      (state.call_setup && state.call_setup.running);
+    if (activeJob && !pollTimer) {
+      pollTimer = setInterval(refresh, 750);
+    } else if (!activeJob && pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+  }
+
+  document.getElementById('wizSelectGguf').addEventListener('change', (ev) => {
+    selectedGguf = ev.target.value;
+    _dirty.gguf = true;
+    if (state) {
+      renderModelsAndAddons(state);
+      renderSummary(state);
+    }
+  });
+  document.getElementById('wizSelectMode').addEventListener('change', () => {
+    _dirty.mode = true;
+    if (state) renderSummary(state);
+  });
+  document.getElementById('wizSelectEffort').addEventListener('change', () => {
+    _dirty.effort = true;
+    if (state) renderSummary(state);
+  });
+  document.getElementById('wizDemoMcp').addEventListener('change', () => {
+    _dirty.demoMcp = true;
+  });
+
+  document.getElementById('wizRefreshBtn').addEventListener('click', refresh);
+  document.getElementById('wizPipBtn').addEventListener('click', async () => {
+    try {
+      await postJson('/api/pip/install', {});
+      showToast('Python paket kurulumu başlatıldı...');
+      await refresh();
+    } catch (e) { showToast('Hata: ' + e.message); }
+  });
+  document.getElementById('wizDlCancelBtn').addEventListener('click', async () => {
+    try {
+      await postJson('/api/download/cancel', {});
+      showToast('İndirme durduruluyor...');
+      await refresh();
+    } catch (e) { showToast('Hata: ' + e.message); }
+  });
+  document.getElementById('wizCustomForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    try {
+      await postJson('/api/download', {
+        custom_repo_or_url: document.getElementById('wizCustomUrl').value.trim(),
+        custom_filename: document.getElementById('wizCustomFile').value.trim(),
+        hf_token: document.getElementById('wizCustomToken').value.trim()
+      });
+      document.getElementById('wizCustomToken').value = '';
+      showToast('Özel HuggingFace indirmesi başlatıldı.');
+      await refresh();
+    } catch (e) { showToast('Hata: ' + e.message); }
+  });
+  document.getElementById('wizSaveBtn').addEventListener('click', async () => {
+    try {
+      const gguf = document.getElementById('wizSelectGguf').value || selectedGguf;
+      const out = await postJson('/api/configure', {
+        active_gguf: gguf,
+        perf_mode: document.getElementById('wizSelectMode').value,
+        effort: document.getElementById('wizSelectEffort').value,
+        owner_name: document.getElementById('wizOwnerName').value.trim(),
+        enable_demo_mcp: document.getElementById('wizDemoMcp').checked,
+        create_shortcut: document.getElementById('wizShortcut').checked
+      });
+      selectedGguf = (out.prefs && out.prefs.gguf) || gguf;
+      _dirty.gguf = false;
+      _dirty.mode = false;
+      _dirty.effort = false;
+      _dirty.demoMcp = false;
+      _wizInitDone = false;
+      showToast('Ayarlar kaydedildi.');
+      await refresh();
+      gotoStep(4);
+    } catch (e) { showToast('Hata: ' + e.message); }
+  });
+  document.getElementById('wizLaunchBtn').addEventListener('click', async () => {
+    try {
+      const r = await postJson('/api/launch', {});
+      showToast(r.message || 'FRIDAY başlatılıyor...');
+    } catch (e) { showToast('Hata: ' + e.message); }
+  });
+  document.getElementById('wizCallSetupBtn').addEventListener('click', async () => {
+    try {
+      const r = await postJson('/api/calls/setup', {});
+      showToast(r.message || r.error || 'Kurulum başladı.');
+      await refresh();
+    } catch (e) { showToast('Hata: ' + e.message); }
+  });
+  document.getElementById('wizPhoneBtn').addEventListener('click', async () => {
+    try {
+      const r = await postJson('/api/phone/connect', {});
+      showToast(r.message || 'Telefon bağlama penceresi açılıyor...');
+    } catch (e) { showToast('Hata: ' + e.message); }
+  });
+
+  refresh().catch(e => showToast('Durum yüklenemedi: ' + e.message));
+})();
+</script>
+</body>
+</html>

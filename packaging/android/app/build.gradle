@@ -1,0 +1,25 @@
+plugins { id "com.android.application" }
+// Surum tek kaynaktan: FRIDAY klasorundeki version.py (VERSION = "X.Y")
+def fridayVersion = (new File(rootDir, "../../version.py").text =~ /VERSION\s*=\s*"([^"]+)"/)[0][1]
+android {
+    namespace "com.friday.app"
+    compileSdk 34
+    defaultConfig {
+        applicationId "com.friday.app"
+        minSdk 24
+        targetSdk 34
+        versionCode 14  // her yeni APK'da bir artirin (Android eski koda guncellemeyi reddeder)
+        versionName fridayVersion
+        // Bos = ilk acilista esleştirme ekrani (QR / yapistir). -PfridayUrl=... ile sabit adres gomulebilir.
+        buildConfigField "String", "DEFAULT_URL", "\"${project.findProperty('fridayUrl') ?: ''}\""
+    }
+    buildFeatures { buildConfig true }
+    buildTypes { release { minifyEnabled false } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+dependencies {
+    // Google kod tarayici: kamera izni istemez, tarama ekrani Play Hizmetleri'nden gelir.
+    implementation "com.google.android.gms:play-services-code-scanner:16.1.0"
+    // FileProvider: guncelleme APK'sini paket yukleyiciye vermek icin (zaten tarayicinin bagimliligi)
+    implementation "androidx.core:core:1.2.0"
+}

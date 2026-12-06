@@ -1,0 +1,7 @@
+{
+  "city": "İstanbul",
+  "default_news": ["bbc", "aa", "ntv", "sdn"],
+  "news_sources": {
+    "ornek": {"name": "Örnek Kaynak", "category": "teknoloji", "url": "https://ornek.com/rss.xml"}
+  }
+}

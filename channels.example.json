@@ -1,0 +1,8 @@
+{
+  "telegram": {
+    "enabled": false,
+    "bot_token": "",
+    "owner_chat_id": "",
+    "briefing_times": ["08:30", "18:30"]
+  }
+}

@@ -1,0 +1,906 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#05070d">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>FRIDAY</title>
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<style>
+:root {
+  --bg: #05070d;
+  --panel: rgba(16, 22, 40, .78);
+  --panel-2: rgba(22, 30, 54, .82);
+  --line: rgba(160, 180, 230, .12);
+  --line-2: rgba(160, 180, 230, .22);
+  --text: #e8edf7;
+  --text-2: #c9d1e2;
+  --muted: #8d97ae;
+  --faint: #68738d;
+  --accent: #5fe1f2;
+  --violet: #a193ff;
+  --ok: #3ddc97;
+  --warn: #f5b84b;
+  --bad: #ff6474;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --ease: cubic-bezier(.22, .8, .24, 1);
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text); }
+body {
+  font: 15px/1.55 var(--font);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+  background:
+    radial-gradient(900px 560px at 50% -12%, rgba(38, 86, 150, .32), transparent 62%),
+    radial-gradient(640px 500px at 105% 105%, rgba(112, 82, 230, .18), transparent 60%),
+    radial-gradient(560px 440px at -10% 100%, rgba(30, 170, 200, .12), transparent 62%),
+    linear-gradient(180deg, #070a14 0%, #04060b 100%);
+  background-color: var(--bg);
+}
+
+button, input { font: inherit; color: inherit; }
+button {
+  border: 0; background: none; cursor: pointer; touch-action: manipulation;
+}
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+#app {
+  height: 100vh; height: 100dvh;
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+/* ---------- Header ---------- */
+.header {
+  padding: max(10px, env(safe-area-inset-top)) 14px 10px;
+  background: rgba(8, 12, 24, .76);
+  border-bottom: 1px solid var(--line);
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  display: flex; flex-direction: column; gap: 8px;
+}
+.head-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0;
+}
+.brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.mini-orb {
+  width: 28px; height: 28px; border-radius: 50%; flex: none;
+  background: radial-gradient(circle at 36% 30%, #e6fdff 0%, #5fe1f2 34%, #5a63e0 74%, #281c5c 100%);
+  box-shadow: 0 0 14px rgba(95, 225, 242, .45), 0 0 26px rgba(90, 99, 224, .35);
+  animation: orbPulse 3.2s ease-in-out infinite;
+}
+body[data-state="thinking"] .mini-orb {
+  animation: orbThink .9s ease-in-out infinite;
+  box-shadow: 0 0 18px rgba(161, 147, 255, .75), 0 0 30px rgba(95, 225, 242, .5);
+}
+body[data-state="listening"] .mini-orb {
+  animation: orbListen .75s ease-in-out infinite;
+  box-shadow: 0 0 18px rgba(61, 220, 151, .75), 0 0 32px rgba(95, 225, 242, .55);
+}
+@keyframes orbPulse {
+  0%, 100% { transform: scale(1); filter: brightness(1); }
+  50% { transform: scale(1.07); filter: brightness(1.12); }
+}
+@keyframes orbThink {
+  0%, 100% { transform: scale(.96); filter: hue-rotate(0deg) brightness(1.05); }
+  50% { transform: scale(1.12); filter: hue-rotate(24deg) brightness(1.25); }
+}
+@keyframes orbListen {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.16); }
+}
+
+.wordmark {
+  font-size: 14px; font-weight: 700; letter-spacing: .28em;
+  background: linear-gradient(90deg, #eafcff, #9fe7f3 55%, #b8adff);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.head-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.pill-btn {
+  height: 32px; padding: 0 10px; border-radius: 999px;
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 12px; font-weight: 500; white-space: nowrap;
+  background: rgba(20, 28, 50, .82); border: 1px solid var(--line-2);
+  color: var(--text-2); transition: background .2s, border-color .2s, color .2s;
+}
+.pill-btn:active { transform: scale(.97); }
+.pill-btn.active {
+  background: rgba(95, 225, 242, .16);
+  border-color: rgba(95, 225, 242, .45);
+  color: #b8f7ff;
+}
+.pill-btn.install {
+  background: linear-gradient(135deg, rgba(95, 225, 242, .18), rgba(161, 147, 255, .18));
+  border-color: rgba(95, 225, 242, .35);
+  color: #e6fdff;
+}
+.ic { width: 15px; height: 15px; flex: none; display: block; }
+
+.status-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0;
+}
+.status-pill {
+  display: inline-flex; align-items: center; gap: 7px; min-width: 0; max-width: 100%;
+  padding: 4px 10px; border-radius: 999px;
+  background: rgba(14, 20, 36, .75); border: 1px solid var(--line);
+  font-size: 12px; color: var(--text-2);
+}
+.sdot {
+  width: 7px; height: 7px; border-radius: 50%; flex: none;
+  background: var(--warn); box-shadow: 0 0 0 3px rgba(245, 184, 75, .16);
+}
+.status-pill.online .sdot {
+  background: var(--ok); box-shadow: 0 0 0 3px rgba(61, 220, 151, .16), 0 0 8px rgba(61, 220, 151, .55);
+}
+.status-pill.offline .sdot {
+  background: var(--bad); box-shadow: 0 0 0 3px rgba(255, 100, 116, .16);
+}
+.status-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- Install tip banner ---------- */
+.tip-banner {
+  margin: 8px 14px 0; padding: 10px 12px; border-radius: 14px;
+  background: linear-gradient(135deg, rgba(20, 34, 62, .94), rgba(32, 24, 66, .92));
+  border: 1px solid rgba(95, 225, 242, .30);
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  font-size: 13px; color: #dffbff;
+  animation: rise .25s var(--ease) both;
+}
+.tip-close {
+  width: 28px; height: 28px; border-radius: 8px; flex: none;
+  display: grid; place-items: center; color: var(--muted);
+  background: rgba(255, 255, 255, .06);
+}
+
+/* ---------- Main panels ---------- */
+.main { min-height: 0; position: relative; }
+.tab-panel { height: 100%; display: flex; flex-direction: column; min-height: 0; }
+
+/* ---------- Sohbet tab ---------- */
+.chat-scroll {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto;
+  padding: 14px 14px 10px;
+  display: flex; flex-direction: column; gap: 12px;
+}
+.empty-hero {
+  margin: auto 0; text-align: center; padding: 18px 12px;
+  display: flex; flex-direction: column; align-items: center; gap: 12px;
+}
+.hero-orb {
+  width: 84px; height: 84px; border-radius: 50%;
+  background: radial-gradient(circle at 38% 32%, #e6fdff 0%, #5fe1f2 35%, #5a63e0 75%, #281c5c 100%);
+  box-shadow: 0 0 36px rgba(95, 225, 242, .35), 0 0 64px rgba(90, 99, 224, .30);
+  animation: orbPulse 4s ease-in-out infinite;
+}
+.empty-hero h1 {
+  margin: 0; font-size: 20px; font-weight: 500;
+  background: linear-gradient(90deg, #eef9ff, #9fe7f3 50%, #bdb2ff);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.empty-hero p { margin: 0; max-width: 300px; font-size: 13.5px; color: var(--muted); }
+
+.msg {
+  max-width: 86%; display: flex; flex-direction: column; gap: 4px;
+  animation: rise .24s var(--ease) both;
+}
+.msg.user { align-self: flex-end; align-items: flex-end; }
+.msg.bot { align-self: flex-start; align-items: flex-start; }
+.msg-meta { font-size: 11px; color: var(--faint); padding: 0 6px; }
+.bubble {
+  padding: 10px 14px; border-radius: 18px;
+  white-space: pre-wrap; word-break: break-word; line-height: 1.5; font-size: 14.5px;
+}
+.msg.user .bubble {
+  background: linear-gradient(135deg, rgba(42, 92, 146, .78), rgba(74, 62, 160, .78));
+  border: 1px solid rgba(95, 225, 242, .26);
+  border-bottom-right-radius: 6px;
+  color: #f3f9ff;
+}
+.msg.bot .bubble {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-bottom-left-radius: 6px;
+  color: var(--text);
+}
+.thinking-dots { display: inline-flex; gap: 5px; align-items: center; height: 18px; }
+.thinking-dots i {
+  width: 6px; height: 6px; border-radius: 50%; background: var(--accent);
+  animation: dotBounce 1.1s infinite ease-in-out;
+}
+.thinking-dots i:nth-child(2) { animation-delay: .15s; background: #85c5ff; }
+.thinking-dots i:nth-child(3) { animation-delay: .3s; background: var(--violet); }
+@keyframes dotBounce {
+  0%, 80%, 100% { transform: scale(.65); opacity: .45; }
+  40% { transform: scale(1.1); opacity: 1; }
+}
+
+.chips-wrap {
+  display: flex; gap: 8px; overflow-x: auto; padding: 6px 14px 8px;
+  scrollbar-width: none;
+}
+.chips-wrap::-webkit-scrollbar { display: none; }
+.qchip {
+  flex: none; height: 34px; padding: 0 12px; border-radius: 999px;
+  background: rgba(16, 23, 44, .84); border: 1px solid var(--line-2);
+  font-size: 13px; color: var(--text-2); white-space: nowrap;
+  transition: border-color .2s, background .2s;
+}
+.qchip:active { background: rgba(95, 225, 242, .16); border-color: var(--accent); }
+
+.composer {
+  padding: 8px 12px 10px;
+  display: flex; align-items: center; gap: 8px;
+  border-top: 1px solid var(--line);
+  background: rgba(7, 11, 22, .72);
+}
+.chat-input {
+  flex: 1 1 auto; min-width: 0; height: 44px;
+  padding: 0 14px; border-radius: 22px;
+  background: rgba(18, 25, 46, .9); border: 1px solid var(--line-2);
+  font-size: 15.5px; color: var(--text);
+}
+.chat-input::placeholder { color: var(--faint); }
+.chat-input:focus { outline: none; border-color: rgba(95, 225, 242, .55); }
+
+.icon-btn {
+  width: 44px; height: 44px; border-radius: 50%; flex: none;
+  display: grid; place-items: center;
+  background: rgba(20, 28, 52, .9); border: 1px solid var(--line-2);
+  color: var(--text-2); transition: transform .15s, background .2s, border-color .2s;
+}
+.icon-btn:active { transform: scale(.94); }
+.icon-btn.listening {
+  background: rgba(61, 220, 151, .2); border-color: var(--ok); color: var(--ok);
+}
+.send-btn {
+  height: 44px; padding: 0 16px; border-radius: 22px; flex: none;
+  background: linear-gradient(135deg, #44cfe2, #7a73f0);
+  color: #050912; font-weight: 700; font-size: 14px;
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.send-btn:disabled, .icon-btn:disabled { opacity: .48; cursor: default; }
+
+/* ---------- Kontroller tab ---------- */
+.ctrl-scroll {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto;
+  padding: 12px 14px 18px;
+  display: flex; flex-direction: column; gap: 14px;
+}
+.card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 14px;
+  display: flex; flex-direction: column; gap: 12px;
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+}
+.card-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.card-title {
+  margin: 0; font-size: 14px; font-weight: 650; letter-spacing: .02em; color: #dff8ff;
+}
+.card-sub { font-size: 12px; color: var(--muted); }
+
+.telemetry {
+  display: grid; grid-template-columns: 1fr; gap: 6px;
+  padding: 10px 12px; border-radius: 12px;
+  background: rgba(9, 13, 26, .66); border: 1px solid var(--line);
+  font-size: 12.5px; color: var(--text-2);
+}
+.tel-row { display: flex; justify-content: space-between; gap: 10px; }
+.tel-k { color: var(--muted); flex: none; }
+.tel-v { text-align: right; word-break: break-word; }
+
+.btn-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
+}
+.btn-grid.tri { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ctrl-btn {
+  min-height: 44px; padding: 9px 10px; border-radius: 12px;
+  background: var(--panel-2); border: 1px solid var(--line-2);
+  color: var(--text); font-size: 13.5px; font-weight: 500;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  text-align: center; transition: border-color .2s, background .2s, transform .12s;
+}
+.ctrl-btn:active { transform: scale(.97); background: rgba(95, 225, 242, .14); border-color: var(--accent); }
+.ctrl-btn.accent {
+  background: rgba(95, 225, 242, .13); border-color: rgba(95, 225, 242, .34); color: #cffaff;
+}
+.ctrl-btn.danger {
+  background: rgba(255, 100, 116, .12); border-color: rgba(255, 100, 116, .34); color: #ffc2c9;
+}
+.ctrl-btn.span-2 { grid-column: span 2; }
+
+.ctrl-box {
+  padding: 11px 12px; border-radius: 14px;
+  background: rgba(10, 15, 30, .62); border: 1px solid var(--line);
+  display: flex; flex-direction: column; gap: 9px;
+}
+.ctrl-label-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font-size: 13px; color: var(--text-2);
+}
+.ctrl-label-row small { color: var(--accent); font-size: 12px; }
+.input-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.field {
+  height: 42px; padding: 0 11px; border-radius: 11px;
+  background: rgba(18, 25, 46, .95); border: 1px solid var(--line-2);
+  font-size: 15px; color: var(--text); min-width: 0;
+}
+.field.grow { flex: 1 1 110px; }
+.field.num { width: 82px; text-align: center; }
+
+input[type="range"] {
+  -webkit-appearance: none; appearance: none;
+  flex: 1 1 130px; height: 6px; border-radius: 999px;
+  background: rgba(160, 180, 230, .2); outline: none;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 22px; height: 22px; border-radius: 50%;
+  background: linear-gradient(135deg, #e6fdff, #5fe1f2);
+  box-shadow: 0 0 10px rgba(95, 225, 242, .65);
+  border: 2px solid #091122;
+}
+
+.app-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.app-btn {
+  min-height: 40px; padding: 0 14px; border-radius: 999px;
+  background: rgba(24, 32, 60, .86); border: 1px solid var(--line-2);
+  font-size: 13.5px; color: var(--text-2);
+}
+.app-btn:active { border-color: var(--accent); background: rgba(95, 225, 242, .15); }
+
+.result-box {
+  padding: 9px 11px; border-radius: 11px;
+  background: rgba(95, 225, 242, .08); border: 1px solid rgba(95, 225, 242, .24);
+  font-size: 12.5px; color: #d8f8ff; white-space: pre-wrap; word-break: break-word;
+}
+
+/* ---------- Bottom 2-Tab Bar ---------- */
+.tabbar {
+  display: grid; grid-template-columns: 1fr 1fr;
+  padding: 6px 12px max(8px, env(safe-area-inset-bottom));
+  gap: 8px;
+  background: rgba(7, 10, 20, .92);
+  border-top: 1px solid var(--line);
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+}
+.tab-btn {
+  height: 46px; border-radius: 14px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  font-size: 14px; font-weight: 600; color: var(--muted);
+  transition: background .2s, color .2s, border-color .2s;
+  border: 1px solid transparent;
+}
+.tab-btn[aria-selected="true"] {
+  background: linear-gradient(135deg, rgba(95, 225, 242, .15), rgba(161, 147, 255, .14));
+  border-color: rgba(95, 225, 242, .32);
+  color: #e9fcff;
+}
+
+/* ---------- Toast ---------- */
+.toast {
+  position: fixed; left: 50%; bottom: calc(70px + env(safe-area-inset-bottom));
+  transform: translateX(-50%) translateY(10px);
+  max-width: calc(100vw - 28px);
+  padding: 10px 16px; border-radius: 14px; z-index: 50;
+  background: rgba(14, 21, 40, .95); border: 1px solid rgba(95, 225, 242, .36);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, .55);
+  font-size: 13.5px; color: #eefcff; text-align: center;
+  opacity: 0; pointer-events: none;
+  transition: opacity .22s var(--ease), transform .22s var(--ease);
+}
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+.toast.err { border-color: rgba(255, 100, 116, .5); color: #ffd4d9; }
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+</style>
+</head>
+<body data-state="idle">
+<div id="app">
+  <header class="header">
+    <div class="head-row">
+      <div class="brand">
+        <div class="mini-orb" aria-hidden="true"></div>
+        <span class="wordmark">FRIDAY</span>
+      </div>
+      <div class="head-actions">
+        <button id="speakToggle" class="pill-btn" type="button" aria-pressed="false" title="Yanıtları sesli oku">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+          <span id="speakLabel">Sesli Oku: Kapalı</span>
+        </button>
+        <button id="installBtn" class="pill-btn install" type="button">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
+          <span>Ana Ekrana Ekle</span>
+        </button>
+      </div>
+    </div>
+    <div class="status-row">
+      <div id="statusPill" class="status-pill offline" role="status" aria-live="polite">
+        <span class="sdot"></span>
+        <span id="statusText" class="status-text">PC Çevrimdışı · Pil kontrol ediliyor...</span>
+      </div>
+    </div>
+  </header>
+
+  <div id="installTip" class="tip-banner" hidden>
+    <span>Chrome sağ üst ⋮ → Uygulamayı yükle / Ana ekrana ekle</span>
+    <button id="closeTip" class="tip-close" type="button" aria-label="Kapat">✕</button>
+  </div>
+
+  <main class="main">
+    <!-- SOHBET TAB -->
+    <section id="tabChat" class="tab-panel" role="tabpanel" aria-labelledby="navChat">
+      <div id="chatScroll" class="chat-scroll">
+        <div id="emptyHero" class="empty-hero">
+          <div class="hero-orb" aria-hidden="true"></div>
+          <h1>Merhaba, ben FRIDAY</h1>
+          <p>PC ile sohbet edebilir veya çevrimdışıyken bile telefon komutlarını kullanabilirsin.</p>
+        </div>
+      </div>
+
+      <div class="chips-wrap" aria-label="Hızlı komutlar">
+        <button class="qchip" type="button" data-msg="PC durumu">PC durumu</button>
+        <button class="qchip" type="button" data-msg="Sonraki şarkı">Sonraki şarkı</button>
+        <button class="qchip" type="button" data-msg="Pilim kaç?">Pilim kaç?</button>
+        <button class="qchip" type="button" data-msg="Sabah 10'a alarm kur">Sabah 10'a alarm kur</button>
+        <button class="qchip" type="button" data-msg="Hafızayı eşitle">Hafızayı eşitle</button>
+      </div>
+
+      <form id="chatForm" class="composer" autocomplete="off">
+        <input id="chatInput" class="chat-input" type="text" placeholder="FRIDAY'e mesaj yaz..." enterkeyhint="send">
+        <button id="micBtn" class="icon-btn" type="button" title="Sesle sor" aria-label="Mikrofon">
+          <svg class="ic" style="width:19px;height:19px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+        </button>
+        <button id="sendBtn" class="send-btn" type="submit">Gönder</button>
+      </form>
+    </section>
+
+    <!-- KONTROLLER TAB -->
+    <section id="tabCtrl" class="tab-panel" role="tabpanel" aria-labelledby="navCtrl" hidden>
+      <div class="ctrl-scroll">
+        <div class="card">
+          <div class="card-head">
+            <h2 class="card-title">Bilgisayar (PC)</h2>
+            <span id="pcAddrBadge" class="card-sub">Bağlı değil</span>
+          </div>
+          <div class="btn-grid">
+            <button class="ctrl-btn accent" type="button" data-pc="status">PC Durumu</button>
+            <button class="ctrl-btn accent" type="button" data-pc="sync">🔄 Hafızayı Eşitle</button>
+          </div>
+          <div class="btn-grid tri">
+            <button class="ctrl-btn" type="button" data-pc="spotify" data-arg="prev">⏮ Önceki</button>
+            <button class="ctrl-btn" type="button" data-pc="spotify" data-arg="play">⏯ Dur/Başlat</button>
+            <button class="ctrl-btn" type="button" data-pc="spotify" data-arg="next">⏭ Sonraki</button>
+          </div>
+          <button class="ctrl-btn danger" type="button" data-pc="lock" data-confirm="Bilgisayarı kilitlemek istediğinize emin misiniz?">🔒 PC Kilitle</button>
+          <div id="pcResult" class="result-box" hidden></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2 class="card-title">Telefon (Android)</h2>
+            <span class="card-sub">Termux:API</span>
+          </div>
+
+          <div class="telemetry">
+            <div class="tel-row"><span class="tel-k">Pil</span><span id="telBat" class="tel-v">—</span></div>
+            <div class="tel-row"><span class="tel-k">Ses</span><span id="telVol" class="tel-v">—</span></div>
+            <div class="tel-row"><span class="tel-k">Wi-Fi</span><span id="telWifi" class="tel-v">—</span></div>
+          </div>
+
+          <div class="btn-grid">
+            <button class="ctrl-btn accent" type="button" data-phone="flashlight" data-arg="on">🔦 Fener Aç</button>
+            <button class="ctrl-btn" type="button" data-phone="flashlight" data-arg="off">Fener Kapat</button>
+          </div>
+
+          <div class="ctrl-box">
+            <div class="ctrl-label-row"><span>Hızlı Alarm</span><small>Saat &amp; Etiket</small></div>
+            <div class="input-row">
+              <input id="alarmTime" class="field" type="time" value="10:00">
+              <input id="alarmLabel" class="field grow" type="text" placeholder="Etiket (isteğe bağlı)">
+              <button id="alarmBtn" class="ctrl-btn accent" type="button">Alarm Kur</button>
+            </div>
+          </div>
+
+          <div class="ctrl-box">
+            <div class="ctrl-label-row"><span>Zamanlayıcı</span><small>Dakika</small></div>
+            <div class="input-row">
+              <input id="timerMin" class="field num" type="number" min="1" max="1440" value="5">
+              <span class="card-sub">dk</span>
+              <button id="timerBtn" class="ctrl-btn accent" style="margin-left:auto" type="button">Başlat</button>
+            </div>
+          </div>
+
+          <div class="ctrl-box">
+            <div class="ctrl-label-row">
+              <span>Ses Seviyesi</span>
+              <small id="volCurrent">Mevcut: —</small>
+            </div>
+            <div class="input-row">
+              <input id="volRange" type="range" min="0" max="100" value="50" aria-label="Ses seviyesi">
+              <span id="volPct" style="min-width:38px;text-align:right;font-size:13px">%50</span>
+              <button id="volBtn" class="ctrl-btn accent" type="button">Uygula</button>
+            </div>
+          </div>
+
+          <div class="ctrl-box">
+            <div class="ctrl-label-row">
+              <span>Ekran Parlaklığı</span>
+              <small id="brightPct">%70</small>
+            </div>
+            <div class="input-row">
+              <input id="brightRange" type="range" min="0" max="100" value="70" aria-label="Ekran parlaklığı">
+              <button id="brightBtn" class="ctrl-btn accent" type="button">Uygula</button>
+              <button id="brightAutoBtn" class="ctrl-btn" type="button">Oto</button>
+            </div>
+          </div>
+
+          <button class="ctrl-btn" type="button" data-phone="vibrate" data-arg="400">📳 Titret</button>
+
+          <div class="ctrl-box">
+            <div class="ctrl-label-row"><span>Hızlı Uygulamalar</span></div>
+            <div class="app-chips">
+              <button class="app-btn" type="button" data-phone="open_app" data-arg="spotify">Spotify</button>
+              <button class="app-btn" type="button" data-phone="open_app" data-arg="whatsapp">WhatsApp</button>
+              <button class="app-btn" type="button" data-phone="open_app" data-arg="youtube">YouTube</button>
+              <button class="app-btn" type="button" data-phone="open_app" data-arg="saat">Saat</button>
+              <button class="app-btn" type="button" data-phone="open_app" data-arg="kamera">Kamera</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <nav class="tabbar" role="tablist" aria-label="Görünümler">
+    <button id="navChat" class="tab-btn" type="button" role="tab" aria-selected="true" aria-controls="tabChat">
+      <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+      <span>Sohbet</span>
+    </button>
+    <button id="navCtrl" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tabCtrl">
+      <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+      <span>Kontroller</span>
+    </button>
+  </nav>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const state = {
+    speak: localStorage.getItem("friday_speak") === "1",
+    busy: false,
+    listening: false,
+    deferredPrompt: null,
+    volTouched: false,
+    toastTimer: null,
+  };
+
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  }
+
+  // Standalone check + install prompt
+  const isStandalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+  if (isStandalone) {
+    $("installBtn").hidden = true;
+  }
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    state.deferredPrompt = e;
+    $("installBtn").hidden = false;
+  });
+  window.addEventListener("appinstalled", () => {
+    state.deferredPrompt = null;
+    $("installBtn").hidden = true;
+    $("installTip").hidden = true;
+    showToast("FRIDAY ana ekrana eklendi.");
+  });
+
+  $("installBtn").addEventListener("click", async () => {
+    if (state.deferredPrompt) {
+      state.deferredPrompt.prompt();
+      try { await state.deferredPrompt.userChoice; } catch (_) {}
+      state.deferredPrompt = null;
+      return;
+    }
+    $("installTip").hidden = !$("installTip").hidden;
+  });
+  $("closeTip").addEventListener("click", () => { $("installTip").hidden = true; });
+
+  // Speak toggle
+  function renderSpeak() {
+    $("speakToggle").classList.toggle("active", state.speak);
+    $("speakToggle").setAttribute("aria-pressed", String(state.speak));
+    $("speakLabel").textContent = state.speak ? "Sesli Oku: Açık" : "Sesli Oku: Kapalı";
+  }
+  $("speakToggle").addEventListener("click", () => {
+    state.speak = !state.speak;
+    localStorage.setItem("friday_speak", state.speak ? "1" : "0");
+    renderSpeak();
+    showToast(state.speak ? "Sesli okuma açıldı." : "Sesli okuma kapatıldı.");
+  });
+  renderSpeak();
+
+  // Toast
+  function showToast(msg, isErr = false) {
+    const el = $("toast");
+    el.textContent = msg;
+    el.classList.toggle("err", Boolean(isErr));
+    el.classList.add("show");
+    clearTimeout(state.toastTimer);
+    state.toastTimer = setTimeout(() => el.classList.remove("show"), 3000);
+  }
+
+  // Tabs
+  function switchTab(tab) {
+    const isChat = tab === "chat";
+    $("navChat").setAttribute("aria-selected", String(isChat));
+    $("navCtrl").setAttribute("aria-selected", String(!isChat));
+    $("tabChat").hidden = !isChat;
+    $("tabCtrl").hidden = isChat;
+  }
+  $("navChat").addEventListener("click", () => switchTab("chat"));
+  $("navCtrl").addEventListener("click", () => { switchTab("ctrl"); refreshStatus(); });
+
+  // API helper
+  async function postJSON(url, body) {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body || {}),
+    });
+    const data = await res.json().catch(() => ({ ok: false, error: "Geçersiz yanıt" }));
+    if (!res.ok && data.ok !== false) {
+      data.ok = false;
+    }
+    return data;
+  }
+
+  // Status refresh
+  function batterySummary(raw) {
+    const s = String(raw || "");
+    const m = s.match(/%\s*(\d+)/);
+    if (!m) return "Pil —";
+    const charging = /şarjda(?!\s*değil)/i.test(s) ? " ⚡" : "";
+    return `Pil %${m[1]}${charging}`;
+  }
+
+  async function refreshStatus() {
+    try {
+      const res = await fetch("/api/status", { cache: "no-store" });
+      if (!res.ok) return;
+      const d = await res.json();
+      const online = Boolean(d.pc_connected);
+      const pill = $("statusPill");
+      pill.classList.toggle("online", online);
+      pill.classList.toggle("offline", !online);
+      $("statusText").textContent = `${online ? "PC Bağlı" : "PC Çevrimdışı"} · ${batterySummary(d.battery)}`;
+      $("pcAddrBadge").textContent = online && d.pc_addr ? d.pc_addr : "Bağlı değil";
+      $("telBat").textContent = d.battery || "—";
+      $("telVol").textContent = d.volume || "—";
+      $("telWifi").textContent = d.wifi || "—";
+      $("volCurrent").textContent = d.volume ? `Mevcut: ${d.volume}` : "Mevcut: —";
+
+      if (!state.volTouched && d.volume) {
+        const vm = String(d.volume).match(/(\d+)\s*\/\s*(\d+)/);
+        if (vm && Number(vm[2]) > 0) {
+          const pct = Math.round((Number(vm[1]) / Number(vm[2])) * 100);
+          $("volRange").value = String(Math.max(0, Math.min(100, pct)));
+          $("volPct").textContent = `%${$("volRange").value}`;
+        }
+      }
+    } catch (_) {}
+  }
+
+  refreshStatus();
+  setInterval(refreshStatus, 15000);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) refreshStatus();
+  });
+
+  // Chat UI
+  function nowTime() {
+    return new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+  }
+
+  function addMessage(role, text) {
+    const hero = $("emptyHero");
+    if (hero) hero.hidden = true;
+    const wrap = document.createElement("div");
+    wrap.className = `msg ${role}`;
+    const meta = document.createElement("div");
+    meta.className = "msg-meta";
+    meta.textContent = `${role === "user" ? "Sen" : "FRIDAY"} · ${nowTime()}`;
+    const bubble = document.createElement("div");
+    bubble.className = "bubble";
+    bubble.textContent = text;
+    wrap.append(meta, bubble);
+    $("chatScroll").appendChild(wrap);
+    $("chatScroll").scrollTop = $("chatScroll").scrollHeight;
+    return wrap;
+  }
+
+  function addThinking() {
+    const hero = $("emptyHero");
+    if (hero) hero.hidden = true;
+    const wrap = document.createElement("div");
+    wrap.className = "msg bot";
+    const meta = document.createElement("div");
+    meta.className = "msg-meta";
+    meta.textContent = "FRIDAY düşünüyor...";
+    const bubble = document.createElement("div");
+    bubble.className = "bubble";
+    const dots = document.createElement("span");
+    dots.className = "thinking-dots";
+    dots.innerHTML = "<i></i><i></i><i></i>";
+    bubble.appendChild(dots);
+    wrap.append(meta, bubble);
+    $("chatScroll").appendChild(wrap);
+    $("chatScroll").scrollTop = $("chatScroll").scrollHeight;
+    return wrap;
+  }
+
+  async function sendChat(text) {
+    const clean = String(text || "").trim();
+    if (!clean || state.busy) return;
+    state.busy = true;
+    $("sendBtn").disabled = true;
+    document.body.dataset.state = "thinking";
+    addMessage("user", clean);
+    const thinkingEl = addThinking();
+
+    try {
+      const data = await postJSON("/api/chat", { text: clean, speak: state.speak });
+      thinkingEl.remove();
+      if (data.ok) {
+        addMessage("bot", data.reply || "(Boş yanıt)");
+      } else {
+        addMessage("bot", data.error || "Bir hata oluştu.");
+      }
+    } catch (_) {
+      thinkingEl.remove();
+      addMessage("bot", "Sunucuya bağlanılamadı.");
+    } finally {
+      state.busy = false;
+      $("sendBtn").disabled = false;
+      document.body.dataset.state = "idle";
+      refreshStatus();
+    }
+  }
+
+  $("chatForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const val = $("chatInput").value.trim();
+    if (!val) return;
+    $("chatInput").value = "";
+    sendChat(val);
+  });
+
+  document.querySelectorAll(".qchip").forEach((btn) => {
+    btn.addEventListener("click", () => sendChat(btn.dataset.msg));
+  });
+
+  $("micBtn").addEventListener("click", async () => {
+    if (state.listening || state.busy) return;
+    state.listening = true;
+    $("micBtn").disabled = true;
+    $("micBtn").classList.add("listening");
+    document.body.dataset.state = "listening";
+    showToast("Dinleniyor...");
+    try {
+      const data = await postJSON("/api/listen", {});
+      if (data.ok && data.text) {
+        sendChat(data.text);
+      } else {
+        showToast("Ses algılanamadı.", true);
+      }
+    } catch (_) {
+      showToast("Mikrofon başlatılamadı.", true);
+    } finally {
+      state.listening = false;
+      $("micBtn").disabled = false;
+      $("micBtn").classList.remove("listening");
+      if (!state.busy) document.body.dataset.state = "idle";
+    }
+  });
+
+  // PC controls
+  async function runPC(action, arg = "") {
+    showToast("PC komutu gönderiliyor...");
+    try {
+      const data = await postJSON("/api/pc", { action, arg });
+      if (data.ok) {
+        const msg = data.result || "Tamamlandı.";
+        $("pcResult").textContent = msg;
+        $("pcResult").hidden = false;
+        showToast(msg.length > 72 ? msg.slice(0, 72) + "…" : msg);
+      } else {
+        showToast(data.error || "PC komutu başarısız.", true);
+      }
+    } catch (_) {
+      showToast("Sunucuya ulaşılamadı.", true);
+    } finally {
+      refreshStatus();
+    }
+  }
+
+  document.querySelectorAll("[data-pc]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const msg = btn.dataset.confirm;
+      if (msg && !window.confirm(msg)) return;
+      runPC(btn.dataset.pc, btn.dataset.arg || "");
+    });
+  });
+
+  // Phone controls
+  async function runPhone(action, arg = "") {
+    try {
+      const data = await postJSON("/api/phone", { action, arg });
+      if (data.ok) {
+        showToast(data.result || "Komut çalıştırıldı.");
+        refreshStatus();
+      } else {
+        showToast(data.error || "Telefon komutu başarısız.", true);
+      }
+    } catch (_) {
+      showToast("Sunucuya ulaşılamadı.", true);
+    }
+  }
+
+  document.querySelectorAll("[data-phone]").forEach((btn) => {
+    btn.addEventListener("click", () => runPhone(btn.dataset.phone, btn.dataset.arg || ""));
+  });
+
+  $("alarmBtn").addEventListener("click", () => {
+    const t = ($("alarmTime").value || "").trim();
+    if (!t) return showToast("Saat seçin.", true);
+    const lbl = ($("alarmLabel").value || "").trim();
+    runPhone("alarm", lbl ? `${t}|${lbl}` : t);
+  });
+
+  $("timerBtn").addEventListener("click", () => {
+    const mins = ($("timerMin").value || "").trim();
+    if (!mins || Number(mins) <= 0) return showToast("Geçerli dakika girin.", true);
+    runPhone("timer", mins);
+  });
+
+  $("volRange").addEventListener("input", () => {
+    state.volTouched = true;
+    $("volPct").textContent = `%${$("volRange").value}`;
+  });
+  $("volBtn").addEventListener("click", () => {
+    runPhone("volume", `${$("volRange").value}%`);
+  });
+
+  $("brightRange").addEventListener("input", () => {
+    $("brightPct").textContent = `%${$("brightRange").value}`;
+  });
+  $("brightBtn").addEventListener("click", () => {
+    runPhone("brightness", String($("brightRange").value));
+  });
+  $("brightAutoBtn").addEventListener("click", () => {
+    runPhone("brightness", "auto");
+  });
+})();
+</script>
+</body>
+</html>

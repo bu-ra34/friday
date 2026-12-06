@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="access_desc">FRIDAY, bilgisayardan verdiğiniz telefon komutlarını (WhatsApp/Instagram mesajı, \"ekrana bak\", \"şuna dokun\", \"şunu yaz\") sizin yerinize ekranda yapar: ekrandaki yazıları okur, dokunur, yazar ve kaydırır. Yalnız bilgisayardaki FRIDAY bir komut çalıştırırken çalışır; ekran içeriğini kaydetmez, yalnız o komutun sonucunu bilgisayarınızdaki FRIDAY\'e gönderir.</string>
+</resources>

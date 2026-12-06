@@ -1,0 +1,83 @@
+# Gizli bilgiler (asla izlenmez)
+*token*.json
+credentials.json
+*.pem
+*.key
+.env*
+
+# Kişisel veri / veritabanları
+memory.db*
+friday.db*
+*.db
+*.db-wal
+*.db-shm
+*.npy
+voices/
+people/
+backups/
+*.log
+*.bak-*
+
+# Büyük ikili dosyalar / modeller / eğitim
+train/
+models/
+llama/
+*.gguf
+
+# Üretilen
+__pycache__/
+*.pyc
+proposals/
+eval/results/
+eval/cases_auto.json
+eval/cases_feedback.json
+.sandbox/
+sandbox/
+browser_profile/
+browser_shot.png
+.claude/
+
+# Telefon köprüsü gizli anahtarı
+bridge_secret.txt
+
+# Platform v2/v3 çalışma/kurumsal çıktı verileri ve makine tercihleri
+uploads/
+exports/
+data/
+mcp_servers.json
+channels.json
+SOUL.md
+perf_mode.json
+.pytest_cache/
+.agents/
+_tmp_*.js
+
+# e-Fatura sağlayıcı kimlik bilgileri
+efatura.json
+
+dist/
+build/
+
+# Android derleme ciktilari
+.gradle/
+local.properties
+
+# Telefondan uzaktan erişim anahtarı
+ui_remote_token.txt
+
+# Arka plan servisi
+servis_env.json
+friday_servis.log
+
+# HUD widget ekranı: kullanıcı yerleşimi ve yerel ayar
+hud_layout.json
+hud_layout.tmp
+hud_cache/
+hud.json
+
+# iç çalışma notları (repoya girmez)
+docs/specs.json
+
+# improve.py raporları ve yerel değerlendirme notları (kişisel veri içerir)
+docs/gelisim/
+friday_evaluation_report.md

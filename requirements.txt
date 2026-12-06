@@ -1,0 +1,42 @@
+# FRIDAY (Windows, Python 3.12). Tek komut kurulum: powershell -ExecutionPolicy Bypass -File setup_friday.ps1
+# Manuel kurulum: python -m pip install -r requirements.txt
+# Not: Platform v2 modülleri (mcpclient.py, rag.py, workflows.py, doctor.py, plugins/erp_demo_mcp.py)
+# %100 Python standart kütüphanesi kullanır ve ek paket gerektirmez.
+#
+# Windows Python 3.12.10 doğrulanan taban sürümler (sorun giderme referansı):
+#   Pillow==13.0.0, numpy==2.5.4, scipy==1.18.1, sounddevice==0.5.6, faster-whisper==1.2.1,
+#   piper-tts==1.8.0, sherpa-onnx==2.0.1, opencv-python==5.0.0.93, pypdf==6.21.3,
+#   python-docx==1.2.0, openpyxl==3.1.5, pystray==0.19.5, playwright==1.64.1, pywinauto==0.6.9
+
+# --- çekirdek: friday.py bunlar olmadan açılmaz (desktop.py ve ekran araçları) ---
+pyautogui
+pyperclip
+pywinauto
+Pillow
+numpy
+scipy            # ground.py: ekranda tıklanacak hedefi bulma
+
+# --- ses (--ses / --uyan) ---
+sounddevice
+faster-whisper   # konuşmayı yazıya çevirme
+piper-tts        # seslendirme (voices/ altındaki model ayrıca indirilir)
+sherpa-onnx      # sadece sahibin sesi / kişilerin sesi
+
+# --- WhatsApp aramaları (sürüm 1.6; 'aramaları kur' bunları da kendisi kurar) ---
+soundcard        # WhatsApp'ın hoparlörünü dinleme (WASAPI loopback)
+psutil           # WhatsApp Desktop süreçlerini bulma
+
+# --- yüz tanıma (yoksa FRIDAY yüz tanımasız çalışır) ---
+opencv-python    # YuNet + SFace; OpenCV 5 ile yazıldı (modeller models/face/ altında)
+
+# --- araçlar: eksikse sadece ilgili araç hata verir ---
+pycaw            # set_volume
+pypdf            # PDF okuma
+pdfplumber       # PDF tabloları
+python-docx      # Word okuma/yazma
+openpyxl         # Excel okuma/yazma
+qrcode           # telefon.py: telefon eşleştirme QR kodu (internetsiz)
+pystray          # tray.py: bildirim alanı simgesi
+playwright       # tarayıcı denetimi ve JS'li sayfalar; ardından: python -m playwright install chromium (setup_browser.ps1)
+
+# Görsel üretme ayrı bir sanal ortamda kurulur (train\.venv): setup_imagegen.ps1

@@ -1,0 +1,20 @@
+{
+  "provider": "file",
+  "mode": "dry_run",
+  "series": "FRD",
+  "seller": {
+    "name": "Örnek Yazılım Ltd. Şti.",
+    "tax_id": "1234567890",
+    "tax_office": "Kadıköy",
+    "city": "İstanbul",
+    "district": "Kadıköy",
+    "address": "Örnek Mah. Örnek Cad. No:1"
+  },
+  "parasut": {
+    "company_id": "",
+    "client_id": "",
+    "client_secret": "",
+    "username": "",
+    "password": ""
+  }
+}
