@@ -718,7 +718,9 @@ body.resizing #app, body.resizing .panel { transition: none; }
 .dl-hunk { color: var(--accent-2); background: rgba(var(--accent-rgb), .09); font-weight: 600; }
 .dl-hdr { color: var(--warn); font-weight: 600; }
 
-.lv { display: flex; flex-direction: column; gap: 12px; font-size: 13.5px; }
+/* Panel akışı: HUD widget'ının .lv kuralları (height:100%, overflow) buraya sızmasın diye ayrı sınıf */
+.lvp { display: flex; flex-direction: column; gap: 12px; font-size: 13.5px; }
+.lvp > * { flex-shrink: 0; }
 .lv-think { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-2); font-style: italic; opacity: .85;
   border-left: 2px solid rgba(var(--accent-rgb), .45); padding: 4px 0 4px 12px; }
 .lv-think b { display: block; font-style: normal; font-size: 11px; letter-spacing: .08em; color: var(--accent); margin-bottom: 4px; }
@@ -4788,7 +4790,7 @@ const Panel = (() => {
 
   function renderLive(b, it) {
     const stick = b.scrollHeight - b.scrollTop - b.clientHeight < 60;
-    const wrap = h('div', 'lv');
+    const wrap = h('div', 'lvp');
     if (!it.entries.length) wrap.append(h('div', 'lv-empty', 'Henüz etkinlik yok.'));
     for (const e of it.entries) {
       if (e.type === 'think') {

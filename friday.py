@@ -412,6 +412,9 @@ ABOUT YOURSELF (answer from this when asked who/what you are):
   Measured speed: answers start in under a second; do not call yourself slow.
 - For code advice you can consult {coder_model} ({coder_params}B params, deep thinking).
 - Your source code is {source}; your memory is an SQLite database next to it.
+- You have far more tools than the ones shown in a given turn (only the relevant ones are sent each turn).
+  When asked what you can do, what your features are, or whether you can do something, ALWAYS call
+  `my_capabilities` first and answer from its result. Never say you did not know your own abilities.
 
 STYLE:
 - Be short and direct, like a capable human assistant. No emojis. No long bullet lists unless asked.
@@ -1817,6 +1820,99 @@ toolroute.attach_guides(TOOL_SPECS)  # bölüm talimatları (müzik, masaüstü.
 ALL_TOOL_SPECS = list(TOOL_SPECS)  # 8k süzgecinden önceki tam liste (yönlendirme testleri)
 if CTX <= 8192:
     TOOL_SPECS[:] = [s for s in TOOL_SPECS if s["function"]["name"] in LITE_TOOLS]
+
+
+# --- Öz bilgi: "ne yapabiliyorsun" sorusunun cevabı ---------------------------------------------------------------
+# Her turda araçların sadece bir kısmı gönderildiği (toolroute) için model kendi yeteneklerinin çoğunu görmez.
+# my_capabilities bütün kayıtlı araçları bölüm bölüm, README öne çıkanlarını ve becerileri tek seferde döndürür.
+CAP_LABELS = {
+    "core": "Temel (hafıza, terminal, Python, dosya, web)", "music": "Müzik ve ses (Spotify, medya)",
+    "mail": "E-posta", "calendar": "Takvim", "reminder": "Hatırlatma ve alarm",
+    "vision": "Görme (kamera, ekran, görsel)", "desktop": "Masaüstü kontrolü", "files": "Dosyalar ve belge arama",
+    "clipboard": "Pano", "history": "Geçmiş ve rutinler", "goals": "Hedefler", "tasks": "Arka plan işleri",
+    "people": "Kişiler (yüz/ses tanıma)", "code": "Kodlama", "docs": "Belge üretimi", "image": "Görsel üretimi",
+    "browser": "Tarayıcı otomasyonu", "phone": "Telefon (arama, SMS, WhatsApp, Instagram)",
+    "mcp": "MCP eklentileri (ERP/Cari)", "rag": "Bilgi bankası (RAG)", "workflow": "Kurumsal iş akışları ve fatura",
+    "efatura": "e-Fatura", "skills": "Beceriler ve çalışma alanları", "automation": "Otomasyon (klasör izleme, döküm)",
+    "channels": "Telegram ve brifing", "mind": "Özerk düşünme (iç ses)", "other": "Diğer",
+}
+
+
+def _readme_highlights():
+    try:
+        text = (Path(__file__).resolve().parent / "README.md").read_text(encoding="utf-8")
+    except OSError:
+        return []
+    m = re.search(r"^## Öne Çıkanlar\s*$(.*?)^(?:---|## )", text, re.M | re.S)
+    out = []
+    for line in (m.group(1) if m else "").splitlines():
+        if line.startswith("- "):
+            line = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", line[2:]).replace("**", "").replace("`", "")
+            out.append("- " + line.strip())
+    return out
+
+
+def my_capabilities(topic: str = "") -> str:
+    """Bütün yetenekler: araçlar (bölüm bölüm), öne çıkan özellikler, beceriler. topic verilirse süzer ve ayrıntı verir."""
+    specs, seen = [], set()
+    for sp in (*ALL_TOOL_SPECS, *TOOL_SPECS):
+        n = sp["function"]["name"]
+        if n not in seen and n != "my_capabilities":
+            seen.add(n)
+            specs.append(sp)
+    want = toolroute.fold(topic).strip()
+    width = 220 if want else 90  # genel bakışta kısa açıklama: liste kırpılmadan bağlama sığsın
+    groups = {}
+    for sp in specs:
+        fn = sp["function"]
+        n = fn["name"]
+        sec = "core" if n in toolroute.CORE else (toolroute.sections_of_tool(n) or ["other"])[0]
+        desc = " ".join(str(fn.get("description") or "").split())
+        for g in toolroute.GUIDES.values():  # bölüm talimatı (attach_guides) açıklamanın başına eklenmiş olabilir
+            g = " ".join(str(g).split()) + " | "
+            if desc.startswith(g):
+                desc = desc[len(g):]
+        desc = re.split(r"(?<=\.)\s", desc, 1)[0]
+        label = CAP_LABELS.get(sec, sec)
+        if want and want not in toolroute.fold(f"{label} {n} {desc}"):
+            continue
+        groups.setdefault(label, []).append((n, desc if len(desc) <= width else desc[:width - 1] + "…"))
+    if not groups:
+        return f"'{topic}' ile eşleşen yetenek bulunamadı. Konu vermeden tekrar çağır."
+    extra = []
+    if not want:
+        hl = [h.split(":")[0] if len(h) > 140 else h for h in _readme_highlights()]
+        if hl:
+            extra.append("ÖNE ÇIKAN ÖZELLİKLER:\n" + "\n".join(hl))
+        try:
+            sk = [f"- {d.get('title') or d.get('slug')}" for d in skills.list_skills_data()]
+        except Exception:
+            sk = []
+        if sk:
+            extra.append("BECERİLER (skills/):\n" + "\n".join(sk))
+    head = (f"KAYITLI ARAÇLAR ({sum(len(v) for v in groups.values())} adet; her turda yalnızca konuyla ilgili olanlar "
+            f"gönderilir, hepsi kullanılabilir. Ayrıntı için my_capabilities(topic='...')):")
+    limit = 6000 if CTX <= 8192 else 16000
+
+    def render(with_desc):
+        body = [f"{label}:\n" + ("\n".join(f"  - {n}: {d}" for n, d in items) if with_desc
+                                 else "  " + ", ".join(n for n, _ in items)) for label, items in groups.items()]
+        return "\n\n".join([head, *body, *extra])
+    out = render(True)
+    if len(out) > limit:  # ortadan kırpmak yerine açıklamaları at: bütün araç adları görünsün
+        out = render(False)
+    return clip(out, limit)
+
+
+MY_CAP_SPEC = {"type": "function", "function": {"name": "my_capabilities",
+    "description": "Kendi yeteneklerinin tam listesi (bütün araçlar, özellikler, beceriler). Kullanıcı 'ne "
+                   "yapabiliyorsun', 'özelliklerin neler', 'şunu yapabilir misin' derse ÖNCE bunu çağır ve sadece "
+                   "sonuca göre cevap ver. topic: isteğe bağlı süzgeç (ör. 'telefon', 'fatura')",
+    "parameters": {"type": "object", "properties": {"topic": {"type": "string"}}}}}
+TOOLS["my_capabilities"] = my_capabilities
+TOOL_SPECS.append(MY_CAP_SPEC)
+ALL_TOOL_SPECS.append(MY_CAP_SPEC)
+toolroute.CORE.add("my_capabilities")
 
 
 def route_specs(user, messages, specs):
