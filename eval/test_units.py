@@ -361,6 +361,22 @@ class TestFitContext(unittest.TestCase):
 
 
 # (12) imza eşliği
+class TestCapabilities(unittest.TestCase):
+    """'Ne yapabiliyorsun': her turda araçların bir kısmı gider; katalog hepsini göstermeli ve hep gönderilmeli."""
+
+    def test_catalog_lists_all_sections(self):
+        out = f.my_capabilities()
+        for name in ("phone_do", "spotify_play", "rag_search", "look_at_camera", "read_mail"):
+            self.assertIn(name, out)
+        self.assertNotIn(" | ", out.split("ÖNE ÇIKAN")[0])  # bölüm talimatı açıklamaya karışmamalı
+
+    def test_topic_filter_and_always_sent(self):
+        self.assertIn("phone_do", f.my_capabilities("telefon"))
+        self.assertNotIn("spotify_play", f.my_capabilities("telefon"))
+        names = {s["function"]["name"] for s in f.route_specs("neler yapabiliyorsun", [], f.TOOL_SPECS)}
+        self.assertIn("my_capabilities", names)
+
+
 class TestSignatures(unittest.TestCase):
     def test_parity(self):
         w = fakes.World(CASE["t01"], f, REAL, datetime(2026, 10, 27, 14, 5))
