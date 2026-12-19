@@ -1,13 +1,13 @@
 name: tests
 
 # Herkese açık depoda standart GitHub koşucuları ücretsizdir. Yalnızca main'e push ve PR'larda koşar;
-# sadece belge (README, docs/) değişikliklerinde koşmaz.
+# yalnız README/LICENSE değişince koşmaz. docs/KULLANIM_REHBERI.md testlerle denetlendiği için docs/ hariç tutulmaz.
 on:
   push:
     branches: [main]
-    paths-ignore: ["**.md", "docs/**"]
+    paths-ignore: ["README.md", "LICENSE"]
   pull_request:
-    paths-ignore: ["**.md", "docs/**"]
+    paths-ignore: ["README.md", "LICENSE"]
   workflow_dispatch:
 
 concurrency:

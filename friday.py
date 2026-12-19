@@ -1852,6 +1852,24 @@ def _readme_highlights():
     return out
 
 
+GUIDE_FILE = Path(__file__).resolve().parent / "docs" / "KULLANIM_REHBERI.md"
+
+
+def guide_sections():
+    """docs/KULLANIM_REHBERI.md -> {bölüm adı: metin}. Bölümler '<!-- bölüm: ad -->' ile ayrılır (ad = CAP_LABELS anahtarı
+    ya da 'genel'). Dosya yoksa boş sözlük: rehber olmadan da my_capabilities çalışır."""
+    try:
+        text = GUIDE_FILE.read_text(encoding="utf-8")
+    except OSError:
+        return {}
+    parts = re.split(r"^<!--\s*bölüm:\s*([\w-]+)\s*-->\s*$", text, flags=re.M)
+    out = {}
+    for key, body in zip(parts[1::2], parts[2::2]):
+        body = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", body).replace("**", "").replace("`", "").strip()
+        out[key] = body
+    return out
+
+
 def my_capabilities(topic: str = "") -> str:
     """Bütün yetenekler: araçlar (bölüm bölüm), öne çıkan özellikler, beceriler. topic verilirse süzer ve ayrıntı verir."""
     specs, seen = [], set()
@@ -1861,6 +1879,7 @@ def my_capabilities(topic: str = "") -> str:
             seen.add(n)
             specs.append(sp)
     want = toolroute.fold(topic).strip()
+    hit_secs = set()
     width = 220 if want else 90  # genel bakışta kısa açıklama: liste kırpılmadan bağlama sığsın
     groups = {}
     for sp in specs:
@@ -1876,10 +1895,21 @@ def my_capabilities(topic: str = "") -> str:
         label = CAP_LABELS.get(sec, sec)
         if want and want not in toolroute.fold(f"{label} {n} {desc}"):
             continue
+        hit_secs.add(sec)
         groups.setdefault(label, []).append((n, desc if len(desc) <= width else desc[:width - 1] + "…"))
-    if not groups:
-        return f"'{topic}' ile eşleşen yetenek bulunamadı. Konu vermeden tekrar çağır."
+    guide = guide_sections()
     extra = []
+    if want:  # rehber: eşleşen araçların bölümleri + metninde konu geçen bölümler (ör. 'seviye', 'onay')
+        head_hit = [k for k in guide if k in hit_secs or want in toolroute.fold(f"{CAP_LABELS.get(k, k)} "
+                                                                                 f"{guide[k].splitlines()[0]}")]
+        keys = head_hit or [k for k in guide if want in toolroute.fold(guide[k])][:3]
+        if keys:
+            extra.append("KULLANIM REHBERİ (docs/KULLANIM_REHBERI.md):\n\n" + "\n\n".join(guide[k] for k in keys))
+    if not groups and not extra:
+        return f"'{topic}' ile eşleşen yetenek bulunamadı. Konu vermeden tekrar çağır."
+    if not want and guide.get("genel"):
+        extra.append(guide["genel"] + "\n\nBir bölümün örnekli kullanım rehberi için: my_capabilities(topic='telefon'), "
+                     "topic='fatura', topic='seviye', topic='onay' gibi.")
     if not want:
         hl = [h.split(":")[0] if len(h) > 140 else h for h in _readme_highlights()]
         if hl:
@@ -1897,7 +1927,7 @@ def my_capabilities(topic: str = "") -> str:
     def render(with_desc):
         body = [f"{label}:\n" + ("\n".join(f"  - {n}: {d}" for n, d in items) if with_desc
                                  else "  " + ", ".join(n for n, _ in items)) for label, items in groups.items()]
-        return "\n\n".join([head, *body, *extra])
+        return "\n\n".join([head, *body, *extra] if groups else extra)
     out = render(True)
     if len(out) > limit:  # ortadan kırpmak yerine açıklamaları at: bütün araç adları görünsün
         out = render(False)

@@ -19,6 +19,7 @@ Harici LLM API'si veya bulut bağımlılığı olmadan kendi bilgisayarınızda 
 - **Anlık Görüntüler (Geri Al) & ROI/CSV Dışa Aktarımı ([automation.py](automation.py)):** Dosya değişikliği öncesi tek tık geri yüklenebilir anlık görüntüler (`snapshot_file`, `snapshot_restore`), onaylı fatura/tasarruf ROI özeti ve UTF-8-SIG muhasebe CSV dışa aktarımı (`export_accounting_csv`).
 - **Ses, Yüz Tanıma & Ortam Dinleme (`overhear`):** `faster-whisper` + `Piper` Türkçe TTS + `sherpa-onnx` konuşmacı doğrulama + OpenCV `YuNet/SFace` yüz tanıma. TV/YouTube gürültü ve 60 sn tekrar filtresiyle (`voice.py`, `overhear.py`) yalnızca sahibin sesi doğrulandığında onay bekleyen not çıkarır.
 - **Özerk Düşünme Motoru v2 ([mind.py](mind.py)):** Boş zamanlarda çok adımlı (Planlayıcı → Salt-okunur Araştırma → Öz-Eleştiri Sentezi) bilişsel döngü yürütür; düşük güvenilirlikli (`< 0.65`) çıktıları eler, **İç ses** paneline tek tıkla uygulanabilir/reddedilebilir aksiyon önerileri sunar ve kullanıcı geri bildirimlerinden ağırlık öğrenir.
+- **Kendi Yeteneklerini Bilir ([docs/KULLANIM_REHBERI.md](docs/KULLANIM_REHBERI.md)):** Her turda yalnızca ilgili araçlar gönderilse de "ne yapabiliyorsun" sorusunda `my_capabilities` 117 aracın canlı listesini ve bu rehberin ilgili bölümünü (örnek cümleler, izin seviyeleri, onay kapıları) döndürür; rehberde adı geçen her aracın gerçekten var olduğu testle denetlenir.
 - **Kodlama, Tarayıcı & Mobil Köprü:** Proje bazlı kodlama araçları (`codews.py`, `codeagent.py`), Playwright tarayıcı otomasyonu (`browser.py`) ve mobil PWA köprüsü (`bridge.py`, `mobile/`).
 
 ---
@@ -134,7 +135,7 @@ Eval ve birim testler gerçek `memory.db`, pencereler, Spotify ve internete doku
 - **Kurulum & Sağlık:** [wizard.py](wizard.py), [ui/wizard.html](ui/wizard.html), [kurulum_sihirbazi.bat](kurulum_sihirbazi.bat), [setup_friday.ps1](setup_friday.ps1), [doctor.py](doctor.py), [start_friday.bat](start_friday.bat), [requirements.txt](requirements.txt)
 - **Araç Modülleri:** [desktop.py](desktop.py), [spotify.py](spotify.py), [gmail.py](gmail.py), [reminders.py](reminders.py), [docs.py](docs.py), [browser.py](browser.py), [codews.py](codews.py), [codeagent.py](codeagent.py), [imagegen.py](imagegen.py), [workspace.py](workspace.py), [history.py](history.py), [longmem.py](longmem.py), [worldmodel.py](worldmodel.py), [goals.py](goals.py), [bridge.py](bridge.py)
 - **Ses, Yüz & Arka Plan:** [face.py](face.py), [voice.py](voice.py), [overhear.py](overhear.py), [mind.py](mind.py), [persons.py](persons.py), [idle.py](idle.py), [selfdev.py](selfdev.py), [improve.py](improve.py)
-- **Dokümantasyon & Testler:** [docs/KURUMSAL_OTOMASYON.md](docs/KURUMSAL_OTOMASYON.md), [eval/](eval/), [mobile/](mobile/)
+- **Dokümantasyon & Testler:** [docs/KULLANIM_REHBERI.md](docs/KULLANIM_REHBERI.md) (FRIDAY'in kendi kullanım rehberi; `my_capabilities` aracıyla modele de verilir), [docs/KURUMSAL_OTOMASYON.md](docs/KURUMSAL_OTOMASYON.md), [eval/](eval/), [mobile/](mobile/)
 
 ---
 
