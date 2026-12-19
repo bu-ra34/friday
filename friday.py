@@ -308,7 +308,9 @@ def _ollama_has_model(name: str, ttl: float = 30.0) -> bool:
         _OLLAMA_CACHE["ts"] = now
     return name in _OLLAMA_CACHE["models"] or any(m.startswith(name + ":") for m in _OLLAMA_CACHE["models"])
 MODEL = os.environ.get("FRIDAY_MODEL", "Qwen3.6-35B-A3B-Uncensored" if BACKEND == "llamacpp" else "qwen3:8b")
-AUTO_RUN = True  # True: terminal komutları ve Python kodu onay sormadan çalışır. False: her seferinde sorar.
+# False (varsayılan): terminal komutu ve Python kodu her seferinde onay ister ("bir daha sorma" listesindeki zararsız
+# türler hariç). FRIDAY_AUTO_RUN=1: riskli olmayanlar sormadan çalışır; RISKY ve güvenilmez içerik sonrası yine sorar.
+AUTO_RUN = os.environ.get("FRIDAY_AUTO_RUN", "0") == "1"
 CODER_MODEL = MODEL if BACKEND == "llamacpp" else "qwen2.5-coder:7b"  # llamacpp: yerel 128k düşünme; ollama: qwen2.5-coder
 PARAMS = {"qwen3:8b": "8.2", "qwen2.5:7b": "7.6", "qwen2.5-coder:7b": "7.6",
           "Qwen3.6-35B-A3B": "35 (MoE, her token için ~3)",

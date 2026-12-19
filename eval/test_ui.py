@@ -757,7 +757,7 @@ class TestTurnEvents(HookBase):
             f.UI_THREAD.active = True
             out.append(f.confirm("terminal komutu", "Remove-Item C:\\deneme.txt"))
             out.append(f.confirm("terminal komutu", "Get-Date"))
-        with contextlib.redirect_stdout(io.StringIO()):
+        with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(f, "AUTO_RUN", True):
             t = threading.Thread(target=work)
             t.start()
             t.join(5)
