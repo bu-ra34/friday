@@ -461,7 +461,9 @@ def _refresh_system_skills(messages, user_text, person):
     if not isinstance(sys_txt, str):
         return
     try:
-        ctx = F.skills.prompt_context(user_text=user_text)
+        # user_text="": tetiklenen beceriler sistem istemine girmez (istem önbelleği bozulmasın); onlar bu turun
+        # kullanıcı mesajına eklenir (skill_turn_note). Sistemde yalnız çalışma alanı, SOUL.md ve alan becerileri kalır.
+        ctx = F.skills.prompt_context(user_text="")
     except Exception:
         return
     base = _SKILL_TAG_RE.sub("", sys_txt)
@@ -476,6 +478,18 @@ def _refresh_system_skills(messages, user_text, person):
         messages[0]["content"] = f"{head}{tag}{voice_marker}{tail}"
     else:
         messages[0]["content"] = f"{base}{tag}"
+
+
+def skill_turn_note(user_text, person):
+    """Bu mesajın tetiklediği becerilerin notu (kullanıcı mesajının sonuna eklenir) ya da boş metin."""
+    fn = getattr(getattr(F, "skills", None), "triggered_context", None)
+    if person or not callable(fn):
+        return ""
+    try:
+        note = fn(user_text)
+    except Exception:
+        return ""
+    return f"\n\n{note}" if note else ""
 
 
 def respond(user, messages, speaker=None, person=None):
@@ -508,6 +522,7 @@ def respond(user, messages, speaker=None, person=None):
     # Saat sistem talimatında değil mesajın sonunda: talimat hiç değişmez (istem önbelleği bozulmaz) ve saat hep güncel
     hint = (eprof.get("hint") or "") if not person else ""
     suffix = f"\n\n{hint}\n[Şu an: {F.now_str()}]" if hint else f"\n\n[Şu an: {F.now_str()}]"
+    suffix = skill_turn_note(user, person) + suffix
     messages.append({"role": "user", "content": f"{user}{suffix}"})
     F.last_user_message = user
     lm = longmem.note_user(user)  # düzeltme cümlesi ve araç hataları hata defterine (asla istisna atmaz)

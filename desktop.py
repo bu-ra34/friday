@@ -6,7 +6,13 @@ import time
 
 import pyautogui
 import pyperclip
-from pywinauto import Desktop
+
+
+def Desktop(*args, **kwargs):
+    """pywinauto (comtypes) ilk pencere işleminde yüklenir: FRIDAY açılışını yavaşlatmasın."""
+    from pywinauto import Desktop as _Desktop
+    return _Desktop(*args, **kwargs)
+
 
 pyautogui.FAILSAFE = True
 pyautogui.PAUSE = 0.15

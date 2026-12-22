@@ -6,6 +6,7 @@ import ast
 import codecs
 import contextlib
 import difflib
+import hashlib
 import html
 import json
 import os
@@ -180,6 +181,24 @@ def apply_code_mode(enabled: bool, persist: bool = False) -> dict:
     return {"code_mode": CODE_MODE}
 
 
+SLOT_DIR = LLAMA_DIR / "slots"
+PREFIX_SAVE = os.environ.get("FRIDAY_PREFIX_SAVE", "1") != "0"
+
+
+def draft_args(args):
+    """Spekülatif çözümleme (isteğe bağlı): FRIDAY_DRAFT=küçük-taslak.gguf (models/ içinde ya da tam yol). Küçük model
+    birkaç token önerir, büyük model tek geçişte doğrular; cevap aynı kalır, üretim hızlanabilir. Taslak, ana modelle
+    aynı sözlüğü (tokenizer) kullanmalı (ör. Qwen3 ailesi). Görme modeli (--mmproj) yüklüyken llama-server taslak
+    kullanmayabilir: o durumda eklenmez. FRIDAY_DRAFT_MAX: tur başına önerilen en fazla token (varsayılan 16)."""
+    name = os.environ.get("FRIDAY_DRAFT", "").strip()
+    if not name or "--mmproj" in args:
+        return []
+    path = Path(name) if Path(name).is_absolute() else MODELS_DIR / name
+    if not path.is_file():
+        return []
+    return ["-md", str(path), "-ngld", "99", "--draft-max", os.environ.get("FRIDAY_DRAFT_MAX", "16"), "--draft-min", "1"]
+
+
 def apply_perf_mode(mode: str, persist: bool = False, _respect_env: bool = False) -> dict:
     """Performans/bellek profilini ('hafif', 'dengeli', 'zirve') uygular ve llama-server argümanlarını günceller."""
     global PERF_MODE, LLAMA_MODEL_FILE, LLAMA_CTX, LLAMA_KV, LLAMA_ARGS, CTX
@@ -227,6 +246,9 @@ def apply_perf_mode(mode: str, persist: bool = False, _respect_env: bool = False
         args += ["--sleep-idle-seconds", str(sleep_idle)]
     if MMPROJ_FILE and Path(MMPROJ_FILE).exists() and "35b" in model_name_low:
         args += ["--mmproj", str(MMPROJ_FILE)]
+    if PREFIX_SAVE:  # kurallar + araçların önbelleği diske yazılır; açılış ve uyanma yeniden okumaz (prime_cache)
+        args += ["--slot-save-path", str(SLOT_DIR)]
+    args += draft_args(args)
     PERF_MODE = m
     LLAMA_MODEL_FILE = model_file
     LLAMA_CTX = ctx
@@ -1286,6 +1308,8 @@ def start_brain():
             print("(Eski beyin kapatılamadı, yönetici olarak açılmış; eski ayarlarla devam ediliyor.)", flush=True)
             return
     LLAMA_DIR.mkdir(parents=True, exist_ok=True)
+    if PREFIX_SAVE:
+        SLOT_DIR.mkdir(parents=True, exist_ok=True)
     server_exe = LLAMA_DIR / "llama-server.exe"
     if not server_exe.is_file():
         msg = f"Beyin çalıştırılabilir dosyası bulunamadı: {server_exe}. Kurulum için setup_friday.ps1 çalıştırın."
@@ -1421,18 +1445,70 @@ def watch_ram_guard(interval=15):
             pass
 
 
+PRIME = {"source": None, "seconds": None, "file": None}  # son ısınma: "restore" (diskten) | "prime" (baştan) | None
+
+
+def prefix_file(system, specs):
+    """Önek önbellek dosyasının adı: model, sunucu ayarları, kurallar ve araçlar değişince ad da değişir."""
+    key = json.dumps([LLAMA_MODEL_FILE.name, LLAMA_ARGS, system, specs], ensure_ascii=False, sort_keys=True)
+    return f"prefix-{hashlib.sha256(key.encode('utf-8')).hexdigest()[:16]}.bin"
+
+
+def _slot_action(action, filename, timeout=180):
+    """llama-server'ın sohbet yuvasını dosyaya yazar (save) ya da dosyadan yükler (restore). Başarılıysa True."""
+    req = urllib.request.Request(f"{LLAMA_URL}/slots/{CHAT_SLOT}?action={action}",
+                                 json.dumps({"filename": filename}).encode(), {"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.status == 200
+
+
+def restore_prefix(system, specs=None):
+    """Diskteki önek önbelleğini sohbet yuvasına yükler (birkaç sn); yoksa ya da olmazsa False."""
+    if not (PREFIX_SAVE and BACKEND == "llamacpp"):
+        return False
+    name = prefix_file(system, route_specs("", [], TOOL_SPECS) if specs is None else specs)
+    if not (SLOT_DIR / name).is_file():
+        return False
+    t = time.monotonic()
+    try:
+        ok = _slot_action("restore", name)
+    except Exception:
+        ok = False
+    if ok:
+        PRIME.update(source="restore", seconds=round(time.monotonic() - t, 2), file=name)
+    return ok
+
+
 def prime_cache(system):
     """Kurallar + araç tanımları (~7k token) ilk mesajda ~30 sn okunuyordu: açılışta arka planda okutulur,
-    sunucu bu öneki önbellekte tutar ve ilk gerçek mesaj sadece yeni kısmı işler."""
+    sunucu bu öneki önbellekte tutar ve ilk gerçek mesaj sadece yeni kısmı işler. Önek diske de yazılır
+    (--slot-save-path): sonraki açılışta ve beyin uyuyup uyandığında baştan okumak yerine dosyadan yüklenir."""
     rp = ram_percent()
     if rp is not None and rp >= 93:
         return
+    specs = route_specs("", [], TOOL_SPECS)
+    if restore_prefix(system, specs):
+        return
     body = {"messages": [{"role": "system", "content": system}, {"role": "user", "content": "."}],
-            "tools": route_specs("", [], TOOL_SPECS), "max_tokens": 1, "chat_template_kwargs": {"enable_thinking": False},
+            "tools": specs, "max_tokens": 1, "chat_template_kwargs": {"enable_thinking": False},
             "id_slot": CHAT_SLOT}
+    t = time.monotonic()
     try:
         urllib.request.urlopen(urllib.request.Request(LLAMA_URL + "/v1/chat/completions", json.dumps(body).encode(),
                                                       {"Content-Type": "application/json"}), timeout=300).close()
+    except Exception:
+        return
+    PRIME.update(source="prime", seconds=round(time.monotonic() - t, 2), file=None)
+    if not PREFIX_SAVE:
+        return
+    name = prefix_file(system, specs)
+    try:
+        SLOT_DIR.mkdir(parents=True, exist_ok=True)
+        if _slot_action("save", name):
+            PRIME["file"] = name
+            for old in SLOT_DIR.glob("prefix-*.bin"):  # eski kurallar/araçlarla yazılmış önekler yer kaplamasın
+                if old.name != name:
+                    old.unlink(missing_ok=True)
     except Exception:
         pass
 
@@ -1481,6 +1557,9 @@ def chat_llama(messages, tools=None, think=None, on_text=None, slot=SIDE_SLOT, o
             if not llama_up():
                 t_wake = time.monotonic()
                 start_brain()
+                # uyanınca kurallar + araçlar dosyadan yüklenir; yoksa bu istek baştan okur (eskisi gibi)
+                if slot == CHAT_SLOT and messages and messages[0].get("role") == "system":
+                    restore_prefix(messages[0]["content"])
                 brain_wake_record(time.monotonic() - t_wake)
     _LAST_BRAIN_USE[0] = time.monotonic()
     body = {"messages": to_openai(messages), "stream": on_text is not None, "id_slot": slot,
@@ -1945,10 +2024,22 @@ ALL_TOOL_SPECS.append(MY_CAP_SPEC)
 toolroute.CORE.add("my_capabilities")
 
 
+def route_mode():
+    """'static' (her turda bütün araçlar, sabit önek) ya da 'routed' (toolroute'un seçtiği araçlar).
+    FRIDAY_ROUTE: 0 / off / all / static -> static; auto -> llama.cpp ve 32K+ bağlamda static, yoksa routed;
+    sticky / turn (varsayılan sticky) -> routed."""
+    mode = toolroute.MODE
+    if mode in ("0", "off", "all", "static"):
+        return "static"
+    if mode == "auto":
+        return "static" if BACKEND == "llamacpp" and CTX >= 32768 else "routed"
+    return "routed"
+
+
 def route_specs(user, messages, specs):
     """Bu tur gönderilecek araçlar: çekirdek + mesaja/önceki turlara uyan bölümler (toolroute). FRIDAY_ROUTE=0: hepsi."""
-    if toolroute.MODE in ("0", "off", "all"):
-        return toolroute.select(user, messages, specs)[0]
+    if route_mode() == "static":  # sabit önek: her turda bütün araçlar; istem önbelleği turdan tura bozulmaz
+        return toolroute.select(user, messages, specs, mode="0")[0]
     code_names = set(toolroute.SECTIONS.get("code", ()))
     code_on = bool(CODE_MODE) or bool(getattr(codews, "STATE", None) and codews.STATE.get("root"))
     if not code_on and code_names:

@@ -338,6 +338,29 @@ def prompt_context(user_text: str = "", workspace: str = "") -> str:
     return out
 
 
+def triggered_context(user_text: str, workspace: str = "") -> str:
+    """Bu mesajın tetiklediği beceriler (çalışma alanından zaten gelenler hariç), en fazla 5 ve 900 karakter.
+    Sistem istemine değil kullanıcı mesajına eklenir: sistem istemi turdan tura değişirse sunucu araç tanımlarını
+    ve bütün geçmişi baştan okur (istem önbelleği). Tetik yoksa boş metin."""
+    folded_user = _fold_tr(user_text)
+    if not folded_user:
+        return ""
+    ws = _normalize_workspace(workspace) if str(workspace or "").strip() else get_active_workspace()
+    lines = []
+    for sk in list_skills_data():
+        if ws != "genel" and (sk.get("workspace") or "") == ws:
+            continue  # sistem isteminde zaten var
+        if any((ft := _fold_tr(t)) and ft in folded_user for t in (sk.get("triggers") or []) if str(t).strip()):
+            snippet = " ".join((sk.get("body") or sk.get("description") or "").split())[:260]
+            lines.append(f"- {sk['name']} ({sk['slug']}): {snippet}")
+        if len(lines) >= 5:
+            break
+    if not lines:
+        return ""
+    out = "[Bu mesaja uyan beceriler]\n" + "\n".join(lines)
+    return out if len(out) <= 900 else out[:897].rstrip() + "..."
+
+
 # --- FRIDAY Araçları ---
 def skill_list() -> str:
     """Kayıtlı yerel becerileri (SKILL.md) ve aktif çalışma alanını listeler."""

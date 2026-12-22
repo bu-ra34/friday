@@ -124,6 +124,7 @@ Eval ve birim testler gerçek `memory.db`, pencereler, Spotify ve internete doku
 - **Gerçek hatalardan vaka hasadı:** `python eval\harvest.py` (ardından `python eval\run.py --auto`)
 - **Model/aday karşılaştırma:** `python eval\compare.py`
 - **İstem ölçümü:** `python measure_prompt.py --offline` (`--live --code baseline --runs 3`)
+- **Hız tablosu:** `python measure_prompt.py --live --speed` (llama-server açık, FRIDAY kapalı): önek önbelleğinin soğuk okunması, diske yazılıp yüklenmesi, ilk token, üretim hızı ve yönlendirmeli/sabit araç listesinin sohbet boyu maliyeti; ayrıntı [CHANGELOG.md](CHANGELOG.md)
 - **Eğitim (LoRA) verisi dışa aktarımı:** `+` / `-` ile puanlanan iyi yanıtlardan `python export_training.py`
 
 ---
