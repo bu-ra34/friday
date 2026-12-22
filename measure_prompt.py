@@ -7,6 +7,7 @@ memory.db'nin salt-okunur kopyasıyla çalışır, voice'u içe aktarmaz. Çıkt
   python measure_prompt.py --live --code baseline --runs 3 # baseline/ kopyasını ölç (GPU boş olmalı)
   python measure_prompt.py --live --code . --runs 3        # güncel kodu ölç
   python measure_prompt.py --compare A.json B.json
+  python measure_prompt.py --live --route                  # araç listesi değişiminin önbellek maliyeti (~2-5 dk)
 """
 import argparse
 import inspect
@@ -283,6 +284,57 @@ def cache_scenario(f):
     return rows
 
 
+# Konu değiştiren gerçekçi bir sohbet: her tur farklı araç bölümleri ister (toolroute).
+ROUTE_TURNS = [
+    ("selam", "Efendim, buyurun."),
+    ("Duman çal", "Efendim, çalıyor."),
+    ("yarın 3te dişçiyi hatırlat", "Efendim, yarın 15:00 için kurdum."),
+    ("maillerimi özetle", "Efendim, üç yeni mail var."),
+    ("teşekkürler", "Efendim, rica ederim."),
+    ("masaüstümde hangi dosyalar var", "Efendim, 12 dosya var."),
+    ("bu hafta programım ne", "Efendim, perşembe toplantınız var."),
+    ("sıradaki şarkı", "Efendim."),
+    ("annemi ara", "Efendim, arıyorum."),
+    ("tamam", "Efendim."),
+    ("ekranda ne var", "Efendim, tarayıcı açık."),
+    ("iyi geceler", "Efendim, iyi geceler."),
+]
+
+
+def route_tool_sets(f, turns=ROUTE_TURNS):
+    """Her turda gönderilecek araç adları (yönlendirmeli). Model gerekmez."""
+    messages, out = [], []
+    for text, reply in turns:
+        out.append(tuple(s["function"]["name"] for s in f.route_specs(text, messages, f.TOOL_SPECS)))
+        messages += [{"role": "user", "content": text}, {"role": "assistant", "content": reply}]
+    return out
+
+
+def route_scenario(f, routed=True):
+    """Araç bloğu istemde sohbet geçmişinden ÖNCE durur: araç listesi turdan tura değişince sunucu o noktadan
+    sonrasını (bütün geçmişi) baştan okur. routed=True: her turda toolroute'un seçtiği araçlar (üretimdeki gibi);
+    False: her turda bütün araçlar (sabit önek). prompt_n = o turda baştan okunan token sayısı."""
+    messages = [{"role": "system", "content": system_text(f)}]
+    rows, prev = [], None
+    for text, reply in ROUTE_TURNS:
+        specs = f.route_specs(text, messages[1:], f.TOOL_SPECS) if routed else f.TOOL_SPECS
+        names = tuple(s["function"]["name"] for s in specs)
+        messages.append({"role": "user", "content": user_content(f, text)})
+        try:
+            _, dur, st = ask(f, messages, False, opts(f, num_predict=1, seed=1), tools=specs)
+            rows.append({"user": text, "tools": len(names), "changed": prev is not None and names != prev,
+                         "dur": round(dur, 3), **st})
+        except OSError as e:
+            rows.append({"user": text, "error": str(e)[:200]})
+        messages.append({"role": "assistant", "content": reply})
+        prev = names
+        print(f"  {'yönlendirmeli' if routed else 'sabit'}: {text[:28]:<28} {rows[-1]}", file=sys.stderr, flush=True)
+    ok = [r for r in rows[1:] if "prompt_ms" in r]  # ilk tur ikisinde de soğuk
+    return {"rows": rows, "prompt_n_toplam": sum(r.get("prompt_n") or 0 for r in ok),
+            "prompt_ms_toplam": round(sum(r.get("prompt_ms") or 0 for r in ok), 1),
+            "degisen_tur": sum(bool(r.get("changed")) for r in rows)}
+
+
 def overflow_scenario(f):
     big = ("Bu sayfa uzun bir teknik inceleme içeriyor, ölçüm tabloları ve karşılaştırmalar var. " * 80)[:6000]
     shell = ("-a----        27.10.2026     12:00           1234 uzun_dosya_adi_ornegi.log\n" * 120)[:6000]
@@ -350,6 +402,20 @@ def live(a):
     print(f"kod: {Path(f.__file__).resolve()} backend={f.BACKEND} model={f.MODEL}", file=sys.stderr)
     size = static_size(f)
     print(f"  sabit boyut: {size}", file=sys.stderr)
+    if a.route:  # yalnız araç listesi / önbellek karşılaştırması (~2-5 dk)
+        r1, r0 = route_scenario(f, routed=True), route_scenario(f, routed=False)
+        res = {"tarih": datetime.now().strftime("%Y-%m-%d %H:%M"), "kod": str(Path(f.__file__).resolve()),
+               "backend": f.BACKEND, "model": f.MODEL, "statik": size, "yonlendirmeli": r1, "sabit": r0}
+        OUT_DIR.mkdir(parents=True, exist_ok=True)
+        out = Path(a.out) if a.out else OUT_DIR / f"route_{f.BACKEND}_{datetime.now():%Y%m%d-%H%M}.json"
+        out.write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+        shutil.rmtree(tmp, ignore_errors=True)
+        print(f"\n=== araç listesi ve önbellek ({f.BACKEND}/{f.MODEL}), ilk tur hariç {len(ROUTE_TURNS) - 1} tur")
+        for name, r in (("yönlendirmeli (şu an)", r1), ("sabit (FRIDAY_ROUTE=0)", r0)):
+            print(f"  {name:<24} baştan okunan {r['prompt_n_toplam']:>7} token, {r['prompt_ms_toplam'] / 1000:6.1f} sn, "
+                  f"araç listesi {r['degisen_tur']} turda değişti")
+        print(f"yazıldı: {out}")
+        return
     greedy, sampled = live_cases(f, a.runs)
     cache = cache_scenario(f)
     overflow = overflow_scenario(f)
@@ -480,6 +546,10 @@ def offline(code):
         routed = f.route_specs("selam", [], f.TOOL_SPECS)
         assert isinstance(routed, list) and len(routed) <= len(f.TOOL_SPECS)
         done.append(f"route_specs({len(routed)}/{len(f.TOOL_SPECS)})")
+        sets = route_tool_sets(f)
+        changes = sum(a != b for a, b in zip(sets, sets[1:]))
+        print(f"offline: {len(ROUTE_TURNS)} turluk örnek sohbette araç listesi {changes} turda değişiyor "
+              f"(her değişimde araç bloğundan sonraki bütün geçmiş baştan okunur; canlı ölçüm: --live --route)")
     else:
         skipped.append("route_specs")
     shutil.rmtree(tmp, ignore_errors=True)
@@ -498,6 +568,7 @@ def main():
     ap.add_argument("--runs", type=int, default=3)
     ap.add_argument("--out")
     ap.add_argument("--compare", nargs=2)
+    ap.add_argument("--route", action="store_true", help="--live ile: yönlendirmeli ve sabit araç listesinin önbellek maliyeti")
     a = ap.parse_args()
     if a.code == ".":
         a.code = str(HERE)

@@ -405,9 +405,9 @@ RELEASE = {"tag_name": "v1.7", "body": "Yeni: telefon komutları", "html_url": "
 
 class Versions(unittest.TestCase):
     def test_single_source_of_truth(self):
-        self.assertEqual(version.VERSION, "1.0")
+        self.assertEqual(version.VERSION, "1.1")
         gradle = (BASE / "packaging" / "android" / "app" / "build.gradle").read_text(encoding="utf-8")
-        self.assertIn("versionCode 14 ", gradle)
+        self.assertIn("versionCode 15 ", gradle)
         self.assertIn("version.py", gradle)
 
     def test_compare(self):
