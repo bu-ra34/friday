@@ -50,7 +50,8 @@ CORE_TOOLS = ("remember", "run_shell", "read_file", "run_python", "ask_coder", "
               "snapshot_file", "snapshot_restore", "snapshot_list",
               "export_accounting_csv", "transcribe_meeting",
               "briefing_now", "telegram_send",
-              "mind_status", "mind_focus", "mind_think_now")
+              "mind_status", "mind_focus", "mind_think_now",
+              "work_mode", "organize_folder", "undo_organize")
 
 # --- Ortak sabit veriler -----------------------------------------------------------------------------
 

@@ -39,6 +39,8 @@ SINKS = {
     "telegram_send": ("Telegram mesajı", "text"), "snapshot_restore": ("anlık yedek geri yükleme", "snap_id"),
     "click_on_screen": ("ekran tıklaması", "target"), "draft_invoice": ("fatura taslağı", "customer"),
     "set_clipboard": ("pano yazma", "text"),
+    "organize_folder": ("klasör düzenleme", "folder"), "undo_organize": ("klasör düzenlemeyi geri alma", "folder"),
+    "work_mode": ("çalışma modu", "name"),
     "click": ("pencere tıklaması", "target"), "run_routine": ("rutin çalıştırma", "name"),
     "rag_delete": ("belge silme", "doc_id"), "rag_index": ("belge indeksleme", "path_or_text"),
     "workflow_create": ("iş akışı oluşturma", "name"), "workflow_run": ("iş akışı çalıştırma", "name_or_id"),

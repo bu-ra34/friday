@@ -23,6 +23,9 @@ _FX_Q = re.compile(r"\b(dolar|usd|euro|avro|eur|sterlin|pound|gbp)\w*\b.*\b(kaç
                    r"ne\s*durumda)\b|\b(kaç|ne\s*kadar)\b.*\b(dolar|euro|avro|sterlin)\b", re.I)
 _WEATHER_Q = re.compile(r"\bhava\b.*\b(nasıl|kaç\s*derece|durumu|sıcaklık|soğuk\s*mu|sıcak\s*mı)\b|"
                         r"\bdışarı(?:sı)?\b.*\b(kaç\s*derece|soğuk\s*mu|sıcak\s*mı)\b", re.I)
+_SYS_Q = re.compile(r"\b(bilgisayar(?:ım)?|pc|sistem)\b.*\b(nasıl|durum\w*|yorul\w*|kasıyor|zorlan\w*)\b|"
+                    r"\b(ram|bellek|işlemci|cpu|disk)\b.*\b(ne\s*durumda|kaç|nasıl|dolu\s*mu|kullanım\w*|ne\s*kadar)\b",
+                    re.I)
 _NAMAZ_Q = re.compile(r"\b(namaz\w*|ezan\w*|imsak|iftar|sahur)\b|\b(öğle|ikindi|akşam|yatsı)\s+(namaz\w*|ezan\w*|vakti)\b",
                       re.I)
 _NAMAZ_ASK = re.compile(r"\b(kaçta|ne\s*zaman|vakti|vakitleri|saat\s*kaç|kaç\s*dakika|okunuyor|okunacak)\b", re.I)
@@ -49,6 +52,8 @@ def answer(text):
             return _fx(t)
         if _WEATHER_Q.search(t):
             return _weather(t)
+        if _SYS_Q.search(t):
+            return _system()
     except Exception:  # hiçbir ağ/biçim hatası turu bozmasın: model cevaplar
         return None
     return None
@@ -121,6 +126,26 @@ def _weather(text):
     desc = str(data.get("desc") or "").lower()
     return f"Efendim, {_loc(data.get('city') or city)} şu an {_tr_num(data['temp_c'], 0 if data['temp_c'] % 1 == 0 else 1)} " \
            f"derece{', ' + desc if desc and desc != 'bilinmiyor' else ''}."
+
+
+def _system():
+    """İşlemci, bellek ve sistem diski (psutil, ağ yok). En çok yük bindiren süreci de söyler."""
+    import psutil
+    cpu = psutil.cpu_percent(interval=0.3)
+    mem = psutil.virtual_memory()
+    disk = psutil.disk_usage(os.environ.get("SystemDrive", "C:") + "\\" if os.name == "nt" else "/")
+    out = (f"Efendim, işlemci %{cpu:.0f}, bellek %{mem.percent:.0f} dolu ({_tr_num(mem.available / 2**30, 1)} GB boş), "
+           f"disk %{disk.percent:.0f} dolu ({_tr_num(disk.free / 2**30, 0)} GB boş)")
+    top = None
+    try:
+        procs = [(p.info["memory_info"].rss, p.info["name"]) for p in psutil.process_iter(["name", "memory_info"])
+                 if p.info.get("memory_info")]
+        top = max(procs)[1] if procs else None
+    except Exception:
+        pass
+    if top and mem.percent >= 80:
+        out += f". Belleği en çok {top} kullanıyor"
+    return out + "."
 
 
 def _times(city, day, wait=WAIT):

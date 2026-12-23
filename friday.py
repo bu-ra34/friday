@@ -30,6 +30,7 @@ import automation
 import bridge
 import calls
 import desktop
+import dictate
 import browser
 import channels
 import codeagent
@@ -44,6 +45,8 @@ import imagegen
 import longmem
 import mcpclient
 import mind
+import modes
+import organize
 import overhear
 import perf
 import persons
@@ -1318,8 +1321,35 @@ def register_module(mod):
     toolroute.register_module(mod)
 
 
-for _m in (desktop, workspace, history, longmem, reminders, spotify, gmail, worldmodel, goals, docs, codews, imagegen, browser, bridge, calls, mcpclient, rag, workflows, efatura, skills, automation, channels, mind):
+for _m in (desktop, workspace, history, longmem, reminders, spotify, gmail, worldmodel, goals, docs, codews, imagegen, browser, bridge, calls, mcpclient, rag, workflows, efatura, skills, automation, channels, mind, modes, organize):
     register_module(_m)
+organize.CONFIRM = lambda kind, text: confirm(kind, text)
+
+
+def _mode_open_app(name):
+    app = _find_app(name)
+    if not app:
+        return f"{name} bulunamadı"
+    launch_app(app[1])
+    return f"{app[0]} açıldı"
+
+
+def _mode_pause_music():
+    if not spotify.TOKEN_FILE.exists():
+        raise RuntimeError("Spotify bağlı değil")
+    spotify._api("PUT", "/me/player/pause")
+    return "durdu"
+
+
+modes.ACTIONS.update(
+    open_app=_mode_open_app,
+    open_url=lambda url: (__import__("webbrowser").open(url), url)[1],
+    get_volume=lambda: __import__("hud")._volume(),
+    set_volume=lambda level: desktop.set_volume(level),
+    play_music=lambda q: spotify.spotify_play(q, "playlist"),
+    pause_music=_mode_pause_music,
+    remind=lambda mins, text: reminders.set_reminder(mins, text),
+)
 codews.CONFIRM = lambda kind, text: confirm(kind, text)
 browser.CONFIRM = lambda kind, text: confirm(kind, text)
 mcpclient.CONFIRM = lambda kind, text: confirm_always(kind, text, "MCP eklenti izni")
@@ -2074,7 +2104,8 @@ CAP_LABELS = {
     "browser": "Tarayıcı otomasyonu", "phone": "Telefon (arama, SMS, WhatsApp, Instagram)",
     "mcp": "MCP eklentileri (ERP/Cari)", "rag": "Bilgi bankası (RAG)", "workflow": "Kurumsal iş akışları ve fatura",
     "efatura": "e-Fatura", "skills": "Beceriler ve çalışma alanları", "automation": "Otomasyon (klasör izleme, döküm)",
-    "channels": "Telegram ve brifing", "mind": "Özerk düşünme (iç ses)", "other": "Diğer",
+    "channels": "Telegram ve brifing", "mind": "Özerk düşünme (iç ses)", "modes": "Çalışma modları",
+    "other": "Diğer",
 }
 
 
@@ -2259,6 +2290,27 @@ def launch_app(app_id):
     subprocess.Popen(["explorer.exe", f"shell:AppsFolder\\{app_id}"])
 
 
+def start_dictation():
+    """Bas-konuş dikte (dictate.py): Ctrl+Alt+Boşluk basılıyken konuş, bırakınca açık uygulamaya yapışır."""
+    try:
+        import numpy as np
+        import voice as _voice
+    except Exception:  # ses paketleri yok: dikte kapalı
+        return False
+
+    def transcribe(audio):
+        segs, _ = _voice._load_whisper().transcribe(audio.astype(np.float32) / 32768, language="tr", vad_filter=True,
+                                                    condition_on_previous_text=False)
+        return " ".join(s.text.strip() for s in segs)
+    dictate.TRANSCRIBE = transcribe
+    dictate.PASTE = desktop.type_text
+    dictate.EMIT = lambda ev: globals()["UI_EMIT"](ev)
+    if dictate.start():
+        print("(Dikte açık: Ctrl+Alt+Boşluk basılı tut, konuş, bırak; yazı açık uygulamaya yapışır.)", flush=True)
+        return True
+    return False
+
+
 def quick_command(user):
     """Saat, tarih, ses/parlaklık seviyesi, uygulama açma ve müzik komutları. Komut değilse None."""
     if (reply := media_shortcut(user)):
@@ -2273,8 +2325,10 @@ def quick_command(user):
         return f"Efendim, saat {n:%H:%M}."
     if DATE_Q.search(user):
         return f"Efendim, bugün {n:%d.%m.%Y} {GUNLER[n.weekday()]}."
-    if (reply := quick.answer(user)):  # döviz, hava, namaz vakti: modelsiz, önbellekten
+    if (reply := quick.answer(user)):  # döviz, hava, namaz vakti, sistem durumu: modelsiz, önbellekten
         return reply
+    if (reply := modes.quick(user)):  # "kodlama modu", "odak modu 25 dakika", "modu kapat"
+        return f"Efendim, {reply[0].lower() + reply[1:]}"
     if (m := VOLUME_SET.search(user)):
         return f"Efendim. ({desktop.set_volume(m.group(1))})"
     if VOLUME_MAX.search(user):
@@ -2893,6 +2947,7 @@ def main(argv=None):
     if BACKEND == "llamacpp":
         threading.Thread(target=prime_cache, args=(system,), daemon=True).start()
     threading.Thread(target=quick.warm, daemon=True, name="quick-warm").start()  # ilk döviz/hava sorusu da anında
+    threading.Thread(target=start_dictation, daemon=True, name="dikte-baslat").start()
 
     def notify_user(title, text, spoken):
         reminders.notify(title, text)

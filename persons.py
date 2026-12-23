@@ -40,7 +40,7 @@ def bind(friday):
 BASE = Path(__file__).parent
 GUEST_TOOLS = {"spotify_play", "spotify_queue", "spotify_now", "media", "now_playing", "set_volume"}
 LEVEL_TOOLS = {1: GUEST_TOOLS, 2: GUEST_TOOLS | {"web_search", "read_url"}}
-OWNER_ONLY = {"introduce_person", "forget_person", "remember"}
+OWNER_ONLY = {"introduce_person", "forget_person", "remember", "organize_folder", "undo_organize"}
 # 3. seviyeye kapalı ama kötüye kullanım sayılmaz (engel yok): background_research kendi araç döngüsünü check_call'sız
 # (sahip yetkisiyle) çalıştırır; save_routine'e yazılanı sonra sahip kendi yetkisiyle çalıştırır; remember'ı sahibin
 # kuralları modele sık sık çağırtıyor, bir dil sürçmesi 60 dk engel olmasın

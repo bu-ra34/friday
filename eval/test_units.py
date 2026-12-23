@@ -875,7 +875,8 @@ class TestLevels(PeopleBase):
         names = set(REAL) - {"flag_misuse"}  # flag_misuse sahibe hiç sunulmaz
         f.TOOL_SPECS = [{"type": "function", "function": {"name": n, "parameters": {}}} for n in sorted(names)]
         want = {1: f.GUEST_TOOLS, 2: f.GUEST_TOOLS | {"web_search", "read_url"},
-                3: (names - {"introduce_person", "forget_person", "remember", "background_research", "save_routine"})
+                3: (names - {"introduce_person", "forget_person", "remember", "background_research", "save_routine",
+                             "organize_folder", "undo_organize"})
                 | {"flag_misuse"}}
         self.assertEqual(f.GUEST_TOOLS, {"spotify_play", "spotify_queue", "spotify_now", "media", "now_playing",
                                          "set_volume"})

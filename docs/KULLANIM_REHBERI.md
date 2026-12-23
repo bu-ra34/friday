@@ -115,6 +115,20 @@ isteyen bir işte onayı atlatmaya çalışma; kullanıcıya neyin onay bekledi�
 - Belgelerle soru-cevap: `index_documents` bir klasörü dizine ekler, `search_documents` içinde arar ("sözleşmede iptal
   şartı neydi?").
 - `move_to_trash` dosyayı Geri Dönüşüm Kutusu'na gönderir (geri alınabilir). Terminalden silme her zaman onay ister.
+- Klasör düzenleme: "İndirilenler'i düzenle" -> `organize_folder` önce önizleme gösterir (hangi dosya hangi klasöre:
+  Resimler, Belgeler, Videolar, Müzik, Arşivler, Kurulumlar, Kod, Diğer), onaydan sonra taşır. Hiçbir şey silinmez,
+  inmekte olan ve yeni dosyalara dokunulmaz, "geri al" (`undo_organize`) eski hâline döndürür. Yalnız sahibe açık.
+
+<!-- bölüm: modes -->
+## Çalışma modları
+
+- "kodlama modu", "odak modu 25 dakika", "oyun modu", "toplantı modu", "mola modu": `work_mode` uygulamaları açar,
+  sesi ayarlar, Spotify'da müzik başlatır ya da durdurur, süre verilirse bitince hatırlatır. Kısa komutlar modele
+  gitmeden anında çalışır. "Modu kapat" sesi modun öncesine döndürür.
+- Kendi modunu eklemek: FRIDAY klasöründe `modes.json` (ör. `{"yayın": {"label": "Yayın", "triggers": ["yayın"],
+  "apps": ["OBS Studio"], "volume": 50, "music": "synthwave"}}`).
+- Bas-konuş dikte: Ctrl+Alt+Boşluk basılı tutup konuş, bırakınca yazı o an açık uygulamaya yapışır (Word, tarayıcı,
+  WhatsApp). Yerel Whisper, internet yok. `FRIDAY_DIKTE=0` kapatır, `FRIDAY_DIKTE_TUS=f9` tuşu değiştirir.
 
 <!-- bölüm: clipboard -->
 ## Pano
