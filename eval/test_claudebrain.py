@@ -318,7 +318,7 @@ class TestTools(Base):
                                                     "parameters": {"type": "object", "properties": {}}}}
         for mode in ("static", "routed"):
             with self.subTest(mode=mode), mock.patch.object(f, "route_mode", lambda m=mode: m), \
-                    mock.patch.object(f, "chat_once", local), mock.patch.object(f, "TOOL_SPECS", [*f.TOOL_SPECS, eklenti]), \
+                    mock.patch.object(f, "chat_once", local), mock.patch.object(f, "TOOL_SPECS", [*f.ALL_TOOL_SPECS, eklenti]), \
                     contextlib.redirect_stdout(io.StringIO()):
                 text = "maillerime ve takvimime bak, şarkı aç"
                 f.respond(text, [{"role": "system", "content": "s"}], None)
