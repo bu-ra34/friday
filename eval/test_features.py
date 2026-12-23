@@ -238,9 +238,6 @@ class TestSystemStatus(unittest.TestCase):
             self.assertIsNone(quick.answer("bilgisayar almak istiyorum hangisi iyi"))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class TestBargeIn(unittest.TestCase):
     def setUp(self):
@@ -298,7 +295,8 @@ class TestBargeIn(unittest.TestCase):
         with mock.patch.object(self.voice, "record", lambda **k: None), \
                 mock.patch.object(self.voice, "_load_whisper", lambda: whisper):
             self.voice._BARGE_AUDIO.update(t=time.monotonic(), audio=pre)
-            self.assertEqual(self.voice.listen(), "toplantıyı iptal et")  # kullanıcı zaten bitirmişti: ön ses yeter
+            # kullanıcı konuşmadıysa ön ses tek başına mesaj sayılmaz (çoğu zaman FRIDAY'in kendi yankısıdır)
+            self.assertEqual(self.voice.listen(), "")
 
     def test_two_empty_barges_turn_it_off(self):
         with mock.patch.object(self.voice, "BARGE_IN", True), mock.patch.object(self.voice, "_FALSE_BARGES", [0]), \
@@ -409,3 +407,7 @@ class TestHerald(unittest.TestCase):
             self.assertEqual([e["title"] for e in got], ["Görüşme"])  # tüm gün etkinliği uyarılmaz
             f._herald_events(start, start + __import__("datetime").timedelta(minutes=10))
             self.assertEqual(len(calls), 1)  # 5 dk önbellek
+
+
+if __name__ == "__main__":
+    unittest.main()

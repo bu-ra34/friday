@@ -3,16 +3,36 @@
 ## 1.1 (23 Aralık 2026)
 
 ### Windows'ta henüz denenmeyenler
-Bu sürüm Linux'ta 987 + 88 testle ve GitHub'daki testlerle doğrulandı; aşağıdakiler gerçek Windows donanımında
+Bu sürüm Linux'ta 1022 + 88 testle ve GitHub'daki testlerle doğrulandı; yayından önce bağımsız bir kod incelemesinden
+geçti ve bulunan hatalar düzeltildi (aşağıda "İnceleme düzeltmeleri"). Aşağıdakiler gerçek Windows donanımında
 denenmedi. Sorun çıkarsa kapatma ayarı yanında:
-- Söz kesme gerçek mikrofon ve hoparlörle (kendi sesini duyup iki kez boş yere susarsa o oturumda kendini kapatır;
-  hep kapalı için `FRIDAY_BARGE_IN=0`).
+- Söz kesme gerçek mikrofon ve hoparlörle. Bu yüzden 1.1'de varsayılan **kapalı**; kulaklıkla ya da denemek için
+  `FRIDAY_BARGE_IN=1`.
 - Bas-konuş dikte tuşunun Windows'ta algılanması (`FRIDAY_DIKTE=0`).
 - Google Takvim toplantı uyarısı (`FRIDAY_HABER=0`).
 - llama-server'ın önbellek kaydetme/yükleme ve yeni bayrakları: desteklenmezse otomatik atılır, beyin eskisi gibi açılır.
 - Anında cevap kaynakları (döviz, hava, namaz vakti): ulaşılamazsa soru modele gider (`FRIDAY_QUICK=0`).
 - Varsayılan araç yönlendirmesi eskisi gibi (`sticky`). `python measure_prompt.py --live --speed` sabit listenin
   (`FRIDAY_ROUTE=auto`) daha hızlı olduğunu gösterirse sonraki sürümde varsayılan olacak.
+
+### İnceleme düzeltmeleri
+Yayından önce bağımsız inceleme (her biri için hatayı yakalayan test eklendi, `eval/test_review_fixes.py`):
+- **Klasör düzenleme:** "indirilenler_yedek" gibi adlar yanlışlıkla İndirilenler'i seçmiyor; onayda tam yol görünür.
+  Geri alma kaydı taşımadan önce yazılır (yarıda kesilse de geri alınır), kayıt yazılamazsa hiç başlamaz, açık dosya
+  kopyalanmaz (kopya kalmaz), geri dönemeyen dosyalar kayıtta kalır ve sonra yeniden denenir. Geri alma da onay ister.
+  Proje/program klasörleri (.git, package.json ...) düzenlenmez; OneDrive'a taşınmış Belgeler/Masaüstü bulunur.
+- **Onaylar:** arka plan işleri AUTO_RUN kapalıyken artık kendiliğinden onaylanmıyor; dosya taşıma AUTO_RUN açıkken
+  de her zaman sorulur.
+- **Söz kesme:** yankı katsayısı ses gerçekten çalmaya başlayınca öğrenilir; kullanıcı konuşmadıysa ön ses mesaj
+  sayılmaz; ön sesin başındaki FRIDAY'in kendi cümlesi ayıklanır; sesli onayda ön ses kullanılmaz.
+- **Anında cevaplar:** "ankara hava nasıl" artık İstanbul'u söylemiyor (81 il, küçük harf, kesme işaretsiz);
+  "excel'e dolar kuru yaz", "alarm kur" gibi komutlar modele gider; birkaç saatlik bayat değer "şu an" diye söylenmez.
+- **Modlar:** "oyun modu nedir", "odak modu istemiyorum" gibi cümleler mod açmıyor.
+- **Durdur:** paralel aramalarda henüz başlamamış olanlar artık çalışmıyor.
+- **Diğer:** görme modeli yüklüyken önek kaydı denenmez (llama-server reddediyor), yüklemeden sonra da ısıtma yapılır;
+  `kisilik.md` UTF-16 ya da ANSI kaydedilse de, `modes.json` Not Defteri'nin BOM'uyla da okunur; `FRIDAY_HABER_DK=10dk` açılışı çökertmez; takvim
+  hatasında 10 dk beklenir; RAM uyarısı FRIDAY'in kendi beyni için verilmez; dikte yapıştırılamazsa bildirilir;
+  tur profili ayarı `FRIDAY_PROFIL` oldu (`FRIDAY_PERF` 1.0'dan beri performans modunu seçiyor).
 
 ### Hız ve performans
 Yerel modelde cevabı en çok geciktiren şey, istemin değişen bir noktasından sonrasının (bütün sohbet geçmişi dahil)
@@ -48,7 +68,7 @@ her turda baştan okunmasıdır. 1.1 bu "önek"i sabit tutmaya ve hiç kaybetmem
 - **Tur profili ve hız rozeti:** her cevabın aşama aşama süresi (ses tanıma, istem hazırlama, ilk token, üretim,
   araçlar, ilk ses), istem önbelleğinden okunan pay, üretim hızı ve bellek `logs/perf.jsonl`'a yazılır. Arayüzde her
   cevabın altında küçük bir rozet: toplam süre, ilk söz, token/sn, önbellek yüzdesi, araç süresi; modelsiz cevaplarda
-  "anında". `python perf.py` son turlardan darboğaz tablosu ve öneri çıkarır (`--son 20`). `FRIDAY_PERF=0` kapatır.
+  "anında". `python perf.py` son turlardan darboğaz tablosu ve öneri çıkarır (`--son 20`). `FRIDAY_PROFIL=0` kapatır.
 - **Daha hızlı açılış:** `scipy` (ekrana tıklama) ve `pywinauto` (pencere okuma) ilk kullanımda yükleniyor. Linux'ta
   ölçüm: `import friday` ~270 ms -> ~130 ms, bellek ~73 MB -> ~50 MB (Windows'ta pywinauto ile fark daha büyük olabilir).
 - **Ölçüm:** `python measure_prompt.py --live --speed` README'ye yapıştırılabilir bir hız tablosu basar: önekin soğuk
@@ -59,7 +79,7 @@ her turda baştan okunmasıdır. 1.1 bu "önek"i sabit tutmaya ve hiç kaybetmem
 - **Söz kesilebilen sohbet:** FRIDAY konuşurken araya girince susar ve "Friday" ya da Enter beklemeden hemen dinler;
   araya girerken söylenen ilk kelimeler kaybolmaz (son 1,5 sn'lik ses kaydın başına eklenir). Hoparlörden gelen kendi
   sesi, o an çalınan sesle karşılaştırılarak ayıklanır; boş yere iki kez susarsa o oturumda söz kesme kendini kapatır.
-  Artık varsayılan açık; `FRIDAY_BARGE_IN=0` kapatır.
+  Gerçek hoparlörle denenene kadar varsayılan kapalı; `FRIDAY_BARGE_IN=1` açar.
 - **Kendiliğinden haber verme:** sorulmadan, kısa ve seyrek: Google Takvim'de 10 dakika içinde başlayacak toplantı,
   %92'yi geçen bellek (en çok kullanan uygulamayla), 5 GB'ın altına inen disk, %15'in altındaki pil. Her olay bir kez,
   sistem uyarıları saatte en çok bir kez, aralarında en az 5 dakika. Sessiz saatlerde (23:00-08:00) yalnız ekrana not

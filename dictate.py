@@ -83,9 +83,11 @@ def once(keys, read_block):
         while any(KEY_DOWN(k) for k in keys) and time.monotonic() - t < 2:
             time.sleep(POLL)
         try:
-            PASTE(text)
+            res = PASTE(text)
         except Exception as e:  # noqa: BLE001
-            _emit({"type": "notice", "text": f"Dikte yapıştırılamadı: {type(e).__name__}"})
+            res = f"Hata: {type(e).__name__}"
+        if isinstance(res, str) and (res.startswith("Hata") or "durduruldu" in res.lower()):
+            _emit({"type": "notice", "text": f"Dikte yapıştırılamadı ({res[:80]}). Metin: {text[:200]}"})
             text = ""
     _emit({"type": "dictate", "state": "idle", "chars": len(text)})
     return text or None

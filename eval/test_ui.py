@@ -732,6 +732,27 @@ class TestTurnEvents(HookBase):
         self.assertIn("sonuç a", tool_msgs[-2])  # sonuçlar çağrı sırasıyla (güvenilmez veri işaretiyle)
         self.assertIn("sonuç b", tool_msgs[-1])
 
+    def test_stop_skips_parallel_calls_not_started(self):
+        import turn
+        seen = []
+
+        def slow(query):
+            seen.append(query)
+            turn.CANCEL.set()  # ilk arama sürerken Durdur'a basıldı
+            time.sleep(0.2)
+            return f"sonuç {query}"
+        f.TOOLS["web_search"] = slow
+        many = {"role": "assistant", "content": "", "tool_calls": [
+            {"function": {"name": "web_search", "arguments": {"query": str(i)}}} for i in range(8)]}
+        self.brain([many, {"role": "assistant", "content": "Efendim."}])
+        s = self.session()
+        with mock.patch.object(turn, "PARALLEL_MAX", 2), f.TURN_LOCK, contextlib.redirect_stdout(io.StringIO()):
+            try:
+                s.handle("8 şey ara")
+            finally:
+                turn.CANCEL.clear()
+        self.assertLessEqual(len(seen), 2)  # başlamış olanlar biter, kalan 6 arama hiç çalışmaz
+
     def test_tool_error_still_done(self):
         f.TOOLS["web_search"] = lambda query: 1 / 0
         self.brain([call("web_search", query="x"), {"role": "assistant", "content": "Efendim, arama başarısız oldu."}])

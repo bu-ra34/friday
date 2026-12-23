@@ -30,9 +30,11 @@ DEFAULTS = {
 ACTIONS = {}
 STATE = {"active": None, "prev_volume": None}
 
-_ON = re.compile(r"^\W*(?:(?P<name>[\wçğıöşü ]+?)\s+mod(?:u|una|unu|unda)?\s*(?:a[çc]|ba[şs]lat|geç|gir|aktif\s*et|"
-                 r"yap)?\w*|(?P<name2>[\wçğıöşü ]+?)\s+moduna\s+geç\w*)"
-                 r"(?:\s+(?P<min>\d{1,3})\s*(?:dk|dakika))?\W*$", re.I)
+# Cümlenin TAMAMI: "<mod> modu", "<mod> modunu aç", "<mod> moduna geç", "<mod> modu 25 dakika". Başka sözcük
+# ("nedir", "kapansın", "istemiyorum", "iptal") varsa komut değildir, model yorumlar.
+_ON = re.compile(r"^\W*(?:friday[\s,]+)?(?P<name>[\wçğıöşü]+(?:\s[\wçğıöşü]+)?)\s+mod(?:u|una|unu)"
+                 r"(?:\s+(?:aç|açar\s+mısın|başlat|geç|gir|aktif\s+et|etkinleştir))?"
+                 r"(?:\s+(?P<min>\d{1,3})\s*(?:dk|dakika))?(?:\s+lütfen)?\W*$", re.I)
 _OFF = re.compile(r"^\W*(?:(?:[\wçğıöşü]+\s+)?modu(?:nu)?\s*(?:kapat|bitir|sonlandır|çık)\w*|moddan\s+çık\w*|"
                   r"normal\s+moda\s+(?:dön|geç)\w*)\W*$", re.I)
 
@@ -41,7 +43,7 @@ def load():
     """Varsayılanlar + modes.json (aynı adlı mod üzerine yazılır; bozuk dosya yok sayılır)."""
     modes = {k: dict(v) for k, v in DEFAULTS.items()}
     try:
-        user = json.loads(MODES_FILE.read_text(encoding="utf-8"))
+        user = json.loads(MODES_FILE.read_text(encoding="utf-8-sig"))  # Not Defteri'nin BOM'u da okunur
         if isinstance(user, dict):
             for k, v in user.items():
                 if isinstance(v, dict):
@@ -75,7 +77,7 @@ def parse(text):
     m = _ON.match(t)
     if not m:
         return None
-    hit = find((m.group("name") or m.group("name2") or "").strip())
+    hit = find((m.group("name") or "").strip())
     if not hit:
         return None
     return ("aç", hit[0], int(m.group("min")) if m.group("min") else None)

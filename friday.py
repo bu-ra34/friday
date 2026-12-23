@@ -736,8 +736,8 @@ def _confirm(kind, text):
     risky, tainted = bool(RISKY.search(text)), getattr(TAINT, "on", False)
     if not risky and remember_allowed(kind) and kind in confirm_allowlist():
         return True
-    if getattr(BG, "quiet", False):  # arka plan işi: kimseye soramaz, riskli ya da içerik sonrası komut reddedilir
-        return not risky and not tainted
+    if getattr(BG, "quiet", False):  # arka plan işi kimseye soramaz: yalnız AUTO_RUN açıksa ve zararsızsa çalışır
+        return AUTO_RUN and not risky and not tainted
     print(f"\n--- FRIDAY {kind} çalıştırıyor ---\n{text}\n---")
     if AUTO_RUN and not risky and not tainted:
         return True
@@ -769,6 +769,12 @@ def _confirm(kind, text):
 
 
 def confirm_always(kind, text, why="Onay gerekiyor"):
+    """Her zaman gerçek insan onayı (_confirm_always); aynı anda tek soru."""
+    with _CONFIRM_LOCK:
+        return _confirm_always(kind, text, why)
+
+
+def _confirm_always(kind, text, why="Onay gerekiyor"):
     """Fatura resmîleştirme / harici MCP araçları için AUTO_RUN açıkken bile gerçek insan onayı ister."""
     if getattr(BG, "quiet", False):
         return False
@@ -1325,7 +1331,7 @@ def register_module(mod):
 
 for _m in (desktop, workspace, history, longmem, reminders, spotify, gmail, worldmodel, goals, docs, codews, imagegen, browser, bridge, calls, mcpclient, rag, workflows, efatura, skills, automation, channels, mind, modes, organize):
     register_module(_m)
-organize.CONFIRM = lambda kind, text: confirm(kind, text)
+organize.CONFIRM = lambda kind, text: confirm_always(kind, text, "Dosya taşıma")  # AUTO_RUN'da da hep sorulur
 
 
 def _mode_open_app(name):
@@ -1655,9 +1661,14 @@ def _slot_action(action, filename, timeout=180):
         return r.status == 200
 
 
+def _prefix_ok():
+    """Önek diske yazılabilir mi: görme modeli (--mmproj) yüklüyken llama-server yuva kaydını reddeder (501)."""
+    return PREFIX_SAVE and BACKEND == "llamacpp" and "--mmproj" not in (LLAMA_ARGS or [])
+
+
 def restore_prefix(system, specs=None):
     """Diskteki önek önbelleğini sohbet yuvasına yükler (birkaç sn); yoksa ya da olmazsa False."""
-    if not (PREFIX_SAVE and BACKEND == "llamacpp"):
+    if not _prefix_ok():
         return False
     name = prefix_file(system, route_specs("", [], TOOL_SPECS) if specs is None else specs)
     if not (SLOT_DIR / name).is_file():
@@ -1680,8 +1691,7 @@ def prime_cache(system):
     if rp is not None and rp >= 93:
         return
     specs = route_specs("", [], TOOL_SPECS)
-    if restore_prefix(system, specs):
-        return
+    restored = restore_prefix(system, specs)
     body = {"messages": [{"role": "system", "content": system}, {"role": "user", "content": "."}],
             "tools": specs, "max_tokens": 1, "chat_template_kwargs": {"enable_thinking": False},
             "id_slot": CHAT_SLOT}
@@ -1691,8 +1701,18 @@ def prime_cache(system):
                                                       {"Content-Type": "application/json"}), timeout=300).close()
     except Exception:
         return
-    PRIME.update(source="prime", seconds=round(time.monotonic() - t, 2), file=None)
-    if not PREFIX_SAVE:
+    took = round(time.monotonic() - t, 2)
+    if restored:
+        # yüklemeden sonra da tek token ısıtma: eski sürüm yüklenen öneki kullanmasa bile ilk mesaj yavaşlamaz
+        name = PRIME.get("file")
+        if took > 5 and name:  # yükleme işe yaramadı (sunucu sürümü kullanmıyor): dosyayı bırakma, yeniden yazma
+            (SLOT_DIR / name).unlink(missing_ok=True)
+            PRIME.update(source="prime", seconds=took, file=None)
+        else:
+            PRIME["seconds"] = round((PRIME.get("seconds") or 0) + took, 2)
+        return
+    PRIME.update(source="prime", seconds=took, file=None)
+    if not _prefix_ok():
         return
     name = prefix_file(system, specs)
     try:
@@ -2302,12 +2322,18 @@ def _herald_events(start, end):
     if not gmail.TOKEN_FILE.exists():
         return []
     now = time.monotonic()
+    if now < _HERALD_CACHE.get("retry", 0):
+        return [e for e in _HERALD_CACHE["items"] if start <= e["start"] <= end]  # son hata sonrası bekleme
     if now - _HERALD_CACHE["ts"] > 300 or _HERALD_CACHE["until"] is None or end > _HERALD_CACHE["until"]:
         gmail.QUIET.on = True  # arka plan: giriş gerekirse tarayıcı açılmasın
         until = start + timedelta(minutes=90)
-        items = gmail._api("GET", f"{gmail.CAL}/events", timeMin=start.astimezone().isoformat(),
-                           timeMax=until.astimezone().isoformat(), singleEvents="true", orderBy="startTime",
-                           maxResults=20).get("items", [])
+        try:
+            items = gmail._api("GET", f"{gmail.CAL}/events", timeMin=start.astimezone().isoformat(),
+                               timeMax=until.astimezone().isoformat(), singleEvents="true", orderBy="startTime",
+                               maxResults=20).get("items", [])
+        except Exception:  # ağ/giriş hatası: her dakika yeniden denenmesin, 10 dk bekle
+            _HERALD_CACHE["retry"] = now + 600
+            raise
         out = []
         for e in items:
             if "dateTime" not in e.get("start", {}) or e.get("status") == "cancelled":
@@ -2328,6 +2354,8 @@ def _herald_system():
         try:
             out["top"] = max((p.info["memory_info"].rss, p.info["name"]) for p in
                              psutil.process_iter(["name", "memory_info"]) if p.info.get("memory_info"))[1]
+            if out["top"].lower().startswith(("llama-server", "ollama")):
+                out["own_brain"] = True  # kendi beynimiz: "kapat" önerilmez (beyin zaten RAM yüksekken uyutulur)
         except Exception:
             pass
     try:
@@ -3032,7 +3060,7 @@ def main(argv=None):
             def ask_yes_no(question):
                 voice_speaker.say(question)
                 voice_speaker.wait()
-                answer = voice.listen(verify=True) or ""
+                answer = voice.listen(verify=True, preroll=False) or ""  # onayda FRIDAY'in kendi sesi sayılmasın
                 print(f"Sen (sesli): {answer}")
                 return spoken_yes(answer)
             reminders.notify("FRIDAY hazır", "Dinliyorum Efendim. 'Friday' diye seslenebilirsiniz.")

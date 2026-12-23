@@ -22,12 +22,23 @@ HUMOR = {
 }
 
 
+def _read(path):
+    """kisilik.md: UTF-8 (BOM'lu ya da değil), PowerShell 5'in `>` ile yazdığı UTF-16 ya da Türkçe ANSI olabilir."""
+    data = path.read_bytes()
+    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return data.decode("utf-16", errors="replace")
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return data.decode("cp1254", errors="replace")
+
+
 def block():
     """Sistem istemine eklenecek kişilik bölümü ('' = kapalı)."""
     if os.environ.get("FRIDAY_KISILIK", "1") == "0":
         return ""
     try:
-        custom = FILE.read_text(encoding="utf-8").strip()
+        custom = _read(FILE).strip()
     except OSError:
         custom = ""
     if custom:

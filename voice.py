@@ -640,23 +640,24 @@ def stop_listening():
     _listen_stop.set()
 
 
-def listen(verify=False):
+def listen(verify=False, preroll=True):
     """Mikrofondan dinler ve Türkçe yazıya çevirir. verify (uyandırma modu): tanımadığı sesi (sahip ya da tanıtılan
     misafir değilse) yok sayar, konuşanı last_speaker'a yazar."""
     global last_speaker
     last_speaker = None
     _listen_stop.clear()
+    pre = take_preroll()  # kayıttan ÖNCE al: uzun cümlede bayatlamasın (her durumda alınır ki sonrakine kalmasın)
+    if not preroll:
+        pre = None  # onay dinlemesi: FRIDAY'in kendi soru cümlesi cevaba karışmasın
     try:
         audio = record(meter=True, stop=_listen_stop.is_set)
     except (sd.PortAudioError, OSError) as e:
         print(f"  (mikrofon kullanılamıyor: {type(e).__name__}: {e})", flush=True)
         return ""
-    pre = take_preroll()  # FRIDAY'in sözünü keserken söylenenler: ilk kelimeler kaybolmasın
-    empty = audio is None or len(audio) == 0
-    if _listen_stop.is_set() or (empty and pre is None):
-        return ""
-    audio = pre.astype(np.int16) if empty else (np.concatenate([pre.astype(audio.dtype), audio]) if pre is not None
-                                                else audio)
+    if audio is None or len(audio) == 0 or _listen_stop.is_set():
+        return ""  # kullanıcı konuşmadı: ön ses tek başına mesaj sayılmaz (çoğu FRIDAY'in kendi sesi)
+    if pre is not None:  # FRIDAY'in sözünü keserken söylenenler: ilk kelimeler kaybolmasın
+        audio = np.concatenate([pre.astype(audio.dtype), audio])
     if verify:
         pid, score = _verify(audio)
         if score is not None and pid is None:
@@ -667,6 +668,8 @@ def listen(verify=False):
                                              initial_prompt=HINT, condition_on_previous_text=False)
     text = " ".join(s.text.strip() for s in segments).strip()
     perf.pre("stt_ms", (time.monotonic() - t_stt) * 1000)
+    if pre is not None:
+        text = strip_own_words(text)
     low = _tr_lower(text)
     if any(h in low for h in HALLUCINATIONS) and len(text) < 60:
         return ""
@@ -680,7 +683,8 @@ def _env_flag(name, default):
 # Ayarlar (ortam değişkeni ya da çalışma anında voice.BARGE_IN = True gibi):
 # Söz kesme: FRIDAY konuşurken sahibi konuşmaya başlarsa susar ve hemen dinler (ilk kelimeler kaybolmaz). Yankı,
 # çalınan sesin kendisiyle karşılaştırılarak ayıklanır (BargeDetector); boş yere iki kez susarsa oturumda kendini kapatır.
-BARGE_IN = _env_flag("FRIDAY_BARGE_IN", True)
+# 1.1'de varsayılan KAPALI: gerçek hoparlör/mikrofonla denenene kadar (kulaklıkla FRIDAY_BARGE_IN=1).
+BARGE_IN = _env_flag("FRIDAY_BARGE_IN", False)
 BARGE_FACTOR = float(os.environ.get("FRIDAY_BARGE_FACTOR", "3.0"))   # taban sesin kaç katı = araya girme
 BARGE_MIN_RMS = float(os.environ.get("FRIDAY_BARGE_MIN_RMS", "900"))  # int16 RMS alt sınırı
 BARGE_HOLD_SEC = float(os.environ.get("FRIDAY_BARGE_HOLD", "0.35"))   # bu kadar sürekli yüksek ses gerekir
@@ -723,6 +727,7 @@ PREROLL_BLOCKS = 30           # 1,5 sn (50 ms bloklar): araya girerken söylenen
 _BARGE_AUDIO = {"t": 0.0, "audio": None}
 _PLAYING = {"audio": None, "rate": 0, "t0": 0.0}   # o an çalınan parça (yankı tahmini için)
 _FALSE_BARGES = [0]
+_SPOKEN = []  # FRIDAY'in son söylediği cümleler: ön sesten geri gelen kendi sözü ayıklanır
 
 
 def playing_rms(window=0.05):
@@ -737,9 +742,11 @@ def playing_rms(window=0.05):
 
 
 class BargeDetector:
-    """Araya girme kararı. İlk ~0,5 sn çalınan sesle mikrofon arasındaki oran (hoparlör->mikrofon yankı katsayısı)
-    öğrenilir; sonra mikrofon hem ortam tabanının hem de beklenen yankının belirgin üstündeyse ve bu BARGE_HOLD_SEC
-    sürerse araya girildi sayılır. Hoparlör sessizken (cümle arası) yalnız taban eşiği geçerlidir."""
+    """Araya girme kararı. Hoparlör gerçekten çalarken (play > 200) toplanan ilk LEARN örnekten hoparlör->mikrofon
+    yankı katsayısı öğrenilir (sentez gecikse de öğrenme ses çalınca olur); öğrenilene kadar çalma sırasında karar
+    verilmez. Hoparlör sessizken (cümle arası) yalnız ortam tabanı eşiği geçerlidir. Mikrofon eşiği BARGE_HOLD_SEC
+    boyunca aşarsa araya girildi sayılır."""
+    LEARN = 8  # 50 ms'lik 8 örnek = 0,4 sn çalma
 
     def __init__(self, factor=None, min_rms=None, hold=None, echo_margin=2.5):
         self.factor = BARGE_FACTOR if factor is None else factor
@@ -750,18 +757,24 @@ class BargeDetector:
 
     def feed(self, mic, play, dt):
         self.t += dt
-        if self.t <= 0.5:  # öğrenme: ortam tabanı ve yankı katsayısı (bu sırada karar verilmez)
-            if play > 200:
+        if play > 200:
+            if self.learned is None:
                 self.ratios.append(mic / play)
-            else:
+                if len(self.ratios) < self.LEARN:
+                    self.run = 0.0
+                    return False
+                self.learned = sorted(self.ratios)[len(self.ratios) // 2]
+            thr = max(self._base() * self.factor, self.min_rms, self.learned * play * self.margin)
+        else:
+            if self.t <= 0.5:  # ilk yarım saniye: ortam tabanı
                 self.floor.append(mic)
-            return False
-        if self.learned is None:
-            self.learned = sorted(self.ratios)[len(self.ratios) // 2] if self.ratios else 0.5
-        base = max(self.floor or [1.0])
-        thr = max(base * self.factor, self.min_rms, self.learned * play * self.margin)
+                return False
+            thr = max(self._base() * self.factor, self.min_rms)
         self.run = self.run + dt if mic > thr else 0.0
         return self.run >= self.hold
+
+    def _base(self):
+        return max(self.floor or [1.0])
 
 
 def take_preroll(max_age=3.0):
@@ -769,6 +782,19 @@ def take_preroll(max_age=3.0):
     a, t = _BARGE_AUDIO["audio"], _BARGE_AUDIO["t"]
     _BARGE_AUDIO.update(audio=None, t=0.0)
     return a if a is not None and time.monotonic() - t <= max_age else None
+
+
+def strip_own_words(text):
+    """Ön sesin başındaki FRIDAY'in kendi cümlesini atar: yazıya dökülen metnin ilk ≥3 kelimesi son söylenen
+    cümlelerde aynen geçiyorsa o kısım kullanıcının sözü değildir."""
+    words = text.split()
+    spoken = " ".join(_tr_lower(_speakable(t)) for t in _SPOKEN)
+    norm = lambda w: re.sub(r"[^\w]", "", _tr_lower(w))  # noqa: E731
+    spoken_n = " " + " ".join(norm(w) for w in spoken.split()) + " "
+    n = 0
+    while n < len(words) and (" " + " ".join(norm(w) for w in words[:n + 1]) + " ") in spoken_n:
+        n += 1
+    return " ".join(words[n:]) if n >= 3 else text
 
 
 def barge_result(heard):
@@ -814,9 +840,10 @@ class Speaker:
                     UI_EMIT({"type": "state", "state": "spoken"})
 
     def new_reply(self):
-        """Yeni bir cevap başlıyor: özet bütçesini sıfırlar (friday.py her cevabın başında çağırabilir)."""
+        """Yeni bir cevap başlıyor: özet bütçesini ve eski söz kesme işaretini sıfırlar."""
         self._used = 0
         self._cut = False
+        self.barged = False  # arayüz/telefon turunda kalmış işaret sonraki konsol cevabında dinlemeye geçirmesin
 
     def say(self, text):
         if self.disabled or SILENT.is_set():
@@ -829,6 +856,8 @@ class Speaker:
         if not text:
             return
         self.stopped.clear()
+        _SPOKEN.append(text)
+        del _SPOKEN[:-6]
         ahead = self.q.unfinished_tasks > 0  # önünde çalan cümle var: bunu şimdiden sese çevir
         self.q.put(text)
         if ahead and PRESYNTH:

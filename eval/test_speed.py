@@ -79,9 +79,10 @@ class TestPrefixPersistence(PrefixBase):
             self.assertEqual(f.PRIME["source"], "prime")
             self.assertEqual(len(list(self.tmp.glob("prefix-*.bin"))), 1)
             srv.calls.clear()
-            f.prime_cache("KURALLAR")  # yeniden açılış: baştan okumak yok
-        self.assertEqual(srv.kinds(), ["restore"])
+            f.prime_cache("KURALLAR")  # yeniden açılış: diskten yükle + tek token ısıt (yeniden kaydetme yok)
+        self.assertEqual(srv.kinds(), ["restore", "prime"])
         self.assertEqual(f.PRIME["source"], "restore")
+        self.assertEqual(len(list(self.tmp.glob("prefix-*.bin"))), 1)
 
     def test_changed_rules_prime_again_and_drop_old_file(self):
         srv = Server(self.tmp)

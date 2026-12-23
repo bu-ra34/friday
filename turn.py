@@ -730,10 +730,14 @@ def _respond(user, messages, speaker=None, person=None):
         # Paralel yalnız sahibin turunda: misafirde bir çağrı engel koyarsa (ban) sonraki çağrılar hemen durmalı
         if not person and parallel_ok(calls):  # birbirinden bağımsız okuma araçları aynı anda: en yavaşı kadar
             ctx = _thread_context()  # arayüz turu / arka plan işi bilgisi iş parçacığına özel: işçilere taşınır
+            def one(c):  # Durdur'a basıldıysa henüz başlamamış çağrılar hiç çalışmaz
+                return None if CANCEL.is_set() else _in_context(ctx, _run_call, c, messages, person, mouse_mode,
+                                                                live=False)
             with ThreadPoolExecutor(max_workers=min(len(calls), PARALLEL_MAX)) as pool:
-                done = list(pool.map(lambda c: _in_context(ctx, _run_call, c, messages, person, mouse_mode,
-                                                           live=False), calls))
+                done = list(pool.map(one, calls))
             F.PANELS.on = False
+            if CANCEL.is_set():
+                raise Stopped(stream.text)
             for item in done:
                 record(*item, par=True)
         else:

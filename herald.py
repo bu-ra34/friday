@@ -14,7 +14,14 @@ import time
 from datetime import datetime, timedelta
 
 ON = os.environ.get("FRIDAY_HABER", "1") != "0"
-LEAD_MIN = int(os.environ.get("FRIDAY_HABER_DK", "10") or 10)
+def _int_env(name, default, lo=1, hi=120):
+    try:
+        return min(hi, max(lo, int(os.environ.get(name, "") or default)))
+    except ValueError:  # "10dk" gibi yazımlar açılışı çökertmesin
+        return default
+
+
+LEAD_MIN = _int_env("FRIDAY_HABER_DK", 10)
 MIN_GAP_MIN = 5
 SYS_COOLDOWN_MIN = 60
 INTERVAL = 60
@@ -72,7 +79,7 @@ def _system():
         return []
     out = []
     ram = s.get("ram")
-    if isinstance(ram, (int, float)) and ram >= 92:
+    if isinstance(ram, (int, float)) and ram >= 92 and not s.get("own_brain"):  # kendi beynimiz: o zaten uyutulur
         out.append(("sys:ram", "sistem", f"bellek %{ram:.0f} dolu" + (f", en çok {s['top']} kullanıyor" if s.get("top")
                                                                        else "") + ". Yavaşlama olabilir."))
     free = s.get("disk_free_gb")

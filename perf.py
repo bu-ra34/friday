@@ -4,7 +4,8 @@ istem önbelleğinden okunan pay, üretim hızı ve bellek. Kayıtlar logs/perf.
     python perf.py            -> son turların darboğaz tablosu (Markdown)
     python perf.py --son 20   -> yalnız son 20 tur
 
-Ölçüm hiçbir zaman işi bozmaz: her şey try içinde, hata olursa kayıt atlanır. FRIDAY_PERF=0 kapatır."""
+Ölçüm hiçbir zaman işi bozmaz: her şey try içinde, hata olursa kayıt atlanır. FRIDAY_PROFIL=0 kapatır
+(FRIDAY_PERF 1.0'dan beri performans modunu seçer: ayrı)."""
 import json
 import os
 import statistics
@@ -16,7 +17,7 @@ from pathlib import Path
 # Veritabanının yanında: testler (FRIDAY_DB geçici klasörde) gerçek kaydı kirletmez
 LOG = Path(os.environ.get("FRIDAY_DB") or Path(__file__).parent / "memory.db").parent / "logs" / "perf.jsonl"
 PERF_KEEP = 500
-ON = os.environ.get("FRIDAY_PERF", "1") != "0"
+ON = os.environ.get("FRIDAY_PROFIL", "1") != "0"
 STAGES = (  # (anahtar, Türkçe ad): tabloda bu sırayla
     ("stt_ms", "Ses tanıma"),
     ("prep_ms", "İstem hazırlama"),

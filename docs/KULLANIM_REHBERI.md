@@ -119,8 +119,8 @@ isteyen bir işte onayı atlatmaya çalışma; kullanıcıya neyin onay bekledi�
 <!-- bölüm: modes -->
 ## Çalışma modları, konuşma akışı, kendiliğinden haber ve kişilik
 
-- **Konuşma akışı:** FRIDAY konuşurken araya girebilirsiniz; susar ve hemen dinler (ilk kelimeleriniz kaybolmaz).
-  Hoparlörden kendi sesini duyup boş yere susarsa oturumda söz kesmeyi kendisi kapatır (`FRIDAY_BARGE_IN=0` hep kapalı).
+- **Konuşma akışı (deneme, `FRIDAY_BARGE_IN=1` ile açılır):** FRIDAY konuşurken araya girebilirsiniz; susar ve hemen
+  dinler. Kendi sesini duyup boş yere susarsa oturumda kendini kapatır. Kulaklıkla en iyi çalışır.
 - **Kendiliğinden haber:** yaklaşan Google Takvim toplantısı (10 dk önce), dolan bellek/disk, azalan pil kısa bir cümleyle
   söylenir; gece 23:00-08:00 arası yalnız ekrana yazılır, odak/toplantı modunda yalnız toplantı uyarısı gelir.
 - **Kişilik:** sakin, sıcak, kısa ve ara sıra esprili. Değiştirmek için FRIDAY klasörüne `kisilik.md` yazın
