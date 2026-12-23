@@ -4,7 +4,8 @@ Pencere http://127.0.0.1:<port>/?t=<jeton> adresiyle açılır (Edge uygulama mo
   GET  /                 sayfa. Jeton içermez: başka bir site sayfayı çekse de jetonu öğrenemez.
   GET  /api/events?t=    olaylar: önce "history" (+ o anki durum, kamera ve kartlar), sonra canlı olaylar, 15 sn'de bir "ping"
   GET  /api/media/<id>?t= panel görüntüsü (add_media ile eklenen son 20 JPEG/PNG; sadece bellekte)
-  POST /api/send         {"text"}: sahibin klavyeden yazdığı gibi işlenir (klavye kuralı geçerli)
+  POST /api/send         {"text","brain"?}: sahibin klavyeden yazdığı gibi işlenir (klavye kuralı geçerli);
+                         brain "friday" | "claude": istek hangi beyne gitsin (claudebrain.py)
   POST /api/mic          bir sesli tur (konsolda Enter'a basmak gibi)
   POST /api/stop         konuşmayı keser
   POST /api/proposal     {"id","status":"approved"|"rejected"|"revert"}: idle.py önerisi (onay = testli diff commit, revert = geri al)
@@ -360,7 +361,7 @@ def emit(event):
                              "source": event.get("source")})
         elif kind == "assistant_end":
             _history.append({"role": "assistant", "text": event.get("text", ""), "who": event.get("who"),
-                             "source": None})
+                             "source": None, **({"brain": event["brain"]} if event.get("brain") else {})})
         _broadcast(event)
 
 
@@ -710,12 +711,13 @@ class _Handler(BaseHTTPRequestHandler):
             return self._json(200, {"ok": True})
         if path == "/api/send":
             try:
-                text = json.loads(body.decode("utf-8")).get("text")
+                req = json.loads(body.decode("utf-8"))
+                text, brain = req.get("text"), req.get("brain")
             except (ValueError, AttributeError):
-                text = None
+                text = brain = None
             if not isinstance(text, str) or not text.strip():
                 return self._json(400, {"ok": False, "error": "Boş mesaj."})
-            args = (text.strip(),)
+            args = (text.strip(), brain) if brain in ("friday", "claude") else (text.strip(),)
         else:
             args = ()
         handler = handlers.get(path.rsplit("/", 1)[1])

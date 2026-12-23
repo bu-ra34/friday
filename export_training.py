@@ -7,16 +7,19 @@ import json
 import sqlite3
 from pathlib import Path
 
+import claudebrain
+
 BASE = Path(__file__).parent
 DB = sqlite3.connect(BASE / "memory.db")
 MIN_EXAMPLES = 300  # bundan az örnekle eğitim kalıcı bir iyileşme sağlamaz
 
 rows = DB.execute("SELECT id, role, text, rating FROM log ORDER BY id").fetchall()
 examples, last_user = [], None
-for _, role, text, rating in rows:
+from_claude = claudebrain.marked_ids(DB)  # Claude'un cevaplarıyla başka model eğitilmez
+for rid, role, text, rating in rows:
     if role == "user":
         last_user = text
-    elif role == "assistant" and rating == 1 and last_user:
+    elif role == "assistant" and rating == 1 and last_user and rid not in from_claude:
         examples.append({"messages": [{"role": "user", "content": last_user},
                                       {"role": "assistant", "content": text}]})
 

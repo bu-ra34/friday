@@ -620,6 +620,9 @@ class TestUiBridgeActionRoutesMatrix(_IsolatedEnvMixin, unittest.TestCase):
 
         # Tüm _ACTION_ROUTES + mail_list + mail_open için argüman tablosu
         action_args = {
+            "claude_status": {},
+            "claude_enable": {"enabled": False},
+            "claude_route": {"route": "friday"},
             "media": {"key": "playpause"},
             "pc_volume_get": {},
             "pc_volume_set": {"level": 40},
