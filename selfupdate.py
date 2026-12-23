@@ -19,6 +19,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import threading
 import time
@@ -132,16 +133,39 @@ def verified_files(zip_bytes, tree):
 
 
 # --- plan / kur / geri al --------------------------------------------------------------------------------------
-def _target():
+def disk_version(home=HOME):
+    """Klasördeki version.py'nin söylediği sürüm. Güncellemeden sonra FRIDAY yeniden açılana kadar çalışan sürüm
+    (VERSION) eskidir; kararlar diskteki sürüme göre verilir (ikinci kez "güncelle" boş güncelleme yapmasın)."""
+    try:
+        m = re.search(r"""VERSION\s*=\s*["']([^"']+)["']""", (home / "version.py").read_text(encoding="utf-8-sig"))
+    except OSError:
+        m = None
+    return m.group(1) if m else VERSION
+
+
+def status(home=None):
+    """Arayüz için: {"disk", "installed" (kuruldu, yeniden başlatma bekliyor; yoksa None), "can_undo"}."""
+    home = home or HOME
+    disk = disk_version(home)
+    folder, m = last_backup(home)
+    return {"disk": disk, "installed": disk if updater.newer(disk, VERSION) else None,
+            "can_undo": bool(folder) and updater.parse_version(m.get("to")) == updater.parse_version(disk)}
+
+
+def _target(home=HOME):
+    """(son sürüm, diskteki sürüm). Diskteki sürüm zaten sonuncuysa UpdateError."""
     i = updater.info()
     if not i.get("latest"):
         updater.check()
         i = updater.info()
     if not i.get("latest"):
         raise UpdateError("Son sürüm öğrenilemedi (internet bağlantısını kontrol edin).")
-    if not updater.newer(i["latest"], VERSION):
-        raise UpdateError(f"FRIDAY zaten güncel (v{VERSION}).")
-    return i["latest"]
+    disk = disk_version(home)
+    if not updater.newer(i["latest"], disk):
+        if updater.newer(disk, VERSION):
+            raise UpdateError(f"v{disk} zaten kuruldu; geçerli olması için FRIDAY'i kapatıp yeniden açın.")
+        raise UpdateError(f"FRIDAY zaten güncel (v{disk}).")
+    return i["latest"], disk
 
 
 def make_plan(target_tree, base_tree, home=HOME):
@@ -177,21 +201,50 @@ def make_plan(target_tree, base_tree, home=HOME):
 
 def plan(home=HOME):
     """Önizleme: {"ok", "current", "latest", "replace", "add", "remove", "keep", "same", "base_known"}."""
-    latest = _target()
+    latest, disk = _target(home)
     tree = fetch_tree(f"v{latest}")
     if tree is None:
         raise UpdateError(f"v{latest} sürümünün dosyaları GitHub'da bulunamadı.")
-    base = fetch_tree(f"v{VERSION}")
+    base = fetch_tree(f"v{disk}")
     p = make_plan(tree, base, home)
-    return {"ok": True, "current": VERSION, "latest": latest, "base_known": base is not None,
-            **{k: (v if isinstance(v, int) else len(v)) for k, v in p.items()}, "keep_files": p["keep"][:50]}
+    return {"ok": True, "current": disk, "latest": latest, "base_known": base is not None,
+            **{k: (v if isinstance(v, int) else len(v)) for k, v in p.items()}, "keep_files": p["keep"][:50],
+            "busy": busy_files(p["replace"] + p["remove"], home)[:20]}
+
+
+def _writable(path: Path):
+    """Dosya şu an değiştirilebilir mi: salt okunur değil ve başka bir program kilitlemiyor (Windows'ta açık
+    dosya yazmaya açılamaz). İçeriğe ve tarihe dokunmaz."""
+    if not os.access(path, os.W_OK):
+        return False
+    try:
+        with open(path, "r+b"):
+            return True
+    except OSError:
+        return False
+
+
+def busy_files(rels, home=HOME):
+    return [rel for rel in rels if (home / rel).exists() and not _writable(home / rel)]
+
+
+def _names(rels, n=5):
+    return ", ".join(rels[:n]) + (f" ve {len(rels) - n} dosya daha" if len(rels) > n else "")
 
 
 def _write_atomic(path: Path, data: bytes):
+    """Geçici dosyaya yazıp yerine koyar; olmazsa geçici dosya da kalmaz (hedef ya eski ya yeni, yarım değil)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".friday-yeni")
-    tmp.write_bytes(data)
-    os.replace(tmp, path)
+    try:
+        tmp.write_bytes(data)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
 
 
 def _write_manifest(folder: Path, manifest):
@@ -200,9 +253,15 @@ def _write_manifest(folder: Path, manifest):
     os.replace(tmp, folder / "manifest.json")
 
 
-def install(files, target_tree, base_tree, latest, home=HOME):
+def install(files, target_tree, base_tree, latest, home=HOME, from_version=None):
     """Doğrulanmış dosyaları kurar. Hata olursa yapılanları geri koyar ve UpdateError fırlatır."""
     p = make_plan(target_tree, base_tree, home)
+    if not (p["replace"] or p["add"] or p["remove"]):
+        raise UpdateError("Değiştirilecek dosya yok: klasördeki dosyalar zaten bu sürümde ya da sende değişmiş.")
+    busy = busy_files(p["replace"] + p["remove"], home)
+    if busy:  # başlamadan: yarıda kalma ihtimalini baştan azaltır
+        raise UpdateError(f"Şu dosyalar açık ya da salt okunur: {_names(busy)}. Onları kapatıp (ya da salt okunur "
+                          "işaretini kaldırıp) tekrar deneyin; dosyalara dokunulmadı.")
     stamp = time.strftime("%Y%m%d-%H%M%S")
     folder = home / BACKUPS / f"guncelleme-{stamp}"
     n = 1
@@ -210,7 +269,7 @@ def install(files, target_tree, base_tree, latest, home=HOME):
         n += 1
         folder = home / BACKUPS / f"guncelleme-{stamp}-{n}"
     (folder / "eski").mkdir(parents=True)
-    manifest = {"from": VERSION, "to": latest, "ts": time.time(), "state": "basladi",
+    manifest = {"from": from_version or VERSION, "to": latest, "ts": time.time(), "state": "basladi",
                 "replaced": [], "added": [], "removed": [], "kept": p["keep"],
                 "written": {rel: target_tree[rel] for rel in p["replace"] + p["add"]}}  # geri almada "elle değişti mi"
     # senin değiştirdiğin dosyaların yeni hâli: karşılaştırıp istersen elle alırsın
@@ -224,40 +283,47 @@ def install(files, target_tree, base_tree, latest, home=HOME):
     except OSError as e:
         shutil.rmtree(folder, ignore_errors=True)
         raise UpdateError(f"Yedek klasörü yazılamadı ({type(e).__name__}); güncelleme yapılmadı.") from None
+    current = None  # şu an yazılan (o adım başarısızsa dosya değişmemiştir: kayıttan düşülür)
     try:
         for rel in p["replace"] + p["remove"]:  # önce bütün yedekler
             dst = folder / "eski" / rel
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(home / rel, dst)
-        for rel in p["replace"]:
-            manifest["replaced"].append(rel)
-            _write_manifest(folder, manifest)
-            _write_atomic(home / rel, files[rel])
-        for rel in p["add"]:
-            manifest["added"].append(rel)
-            _write_manifest(folder, manifest)
-            _write_atomic(home / rel, files[rel])
-        for rel in p["remove"]:
-            manifest["removed"].append(rel)
-            _write_manifest(folder, manifest)
-            (home / rel).unlink()
+        for key, rels in (("replaced", p["replace"]), ("added", p["add"]), ("removed", p["remove"])):
+            for rel in rels:
+                current = (key, rel)
+                manifest[key].append(rel)
+                _write_manifest(folder, manifest)
+                if key == "removed":
+                    (home / rel).unlink()
+                else:
+                    _write_atomic(home / rel, files[rel])
+                current = None
         manifest["state"] = "tamam"
         _write_manifest(folder, manifest)
     except BaseException as e:
-        _rollback(folder, manifest, home, force=True)
+        if current is not None and current[1] in manifest[current[0]]:
+            manifest[current[0]].remove(current[1])  # yazılamayan dosya eski hâliyle duruyor
+        back, _skip, failed = _rollback(folder, manifest, home, force=True)
         if isinstance(e, KeyboardInterrupt):
             raise
-        raise UpdateError(f"Güncelleme yarıda kaldı ({type(e).__name__}); dosyalar eski hâline getirildi.") from None
+        why = f" ({current[1]} yazılamadı: açık ya da salt okunur)" if current else f" ({type(e).__name__})"
+        if failed:
+            raise UpdateError(f"Güncelleme yarıda kaldı{why}. {back} dosya eski hâline getirildi ama {len(failed)} "
+                              f"dosya geri konamadı: {_names(failed)}. O dosyaları kapatıp Geri al'a basın.") from None
+        raise UpdateError(f"Güncelleme yarıda kaldı{why}; bütün dosyalar eski hâline getirildi.") from None
     return folder, manifest
 
 
 def _rollback(folder: Path, manifest, home=HOME, force=False):
-    """manifest'teki değişiklikleri geri alır. force=False (kullanıcının geri alması): güncellemeden sonra
-    elle değiştirilmiş dosyalara dokunmaz. Dönüş: (geri konan sayısı, dokunulmayanlar)."""
-    back, skipped = 0, []
+    """manifest'teki değişiklikleri geri alır. force=False (kullanıcının geri alması): güncellemeden sonra elle
+    değiştirilmiş dosyalara dokunmaz. Kilitli/salt okunur dosyada durmaz, sonrakilere devam eder; geri
+    konamayanlar kayıtta kalır (Geri al'a tekrar basınca yalnız onlar denenir).
+    Dönüş: (geri konan sayısı, dokunulmayanlar, geri konamayanlar)."""
+    back, skipped, failed = 0, [], []
     eski = folder / "eski"
-
     written = manifest.get("written") or {}
+    left = {"added": [], "replaced": [], "removed": []}
 
     def untouched(rel):  # güncellemenin yazdığı hâliyle mi duruyor (sonradan elle değiştirilmemiş)
         if force or rel not in written:
@@ -268,36 +334,49 @@ def _rollback(folder: Path, manifest, home=HOME, force=False):
         if not _safe_rel(rel):
             continue
         p = home / rel
-        if p.exists() and untouched(rel):
+        if not p.exists():
+            continue
+        if not untouched(rel):
+            skipped.append(rel)
+            continue
+        try:
             p.unlink()
-            back += 1
-            parent = p.parent  # güncellemenin açtığı, artık boş kalan klasörler (ör. .github/workflows)
-            while parent != home and home in parent.parents:
-                try:
-                    parent.rmdir()
-                except OSError:
-                    break
-                parent = parent.parent
-        elif p.exists():
-            skipped.append(rel)
-    for rel in manifest.get("replaced", []) + manifest.get("removed", []):
-        src = eski / rel
-        if not _safe_rel(rel) or not src.is_file():
+        except OSError:
+            failed.append(rel)
+            left["added"].append(rel)
             continue
-        if rel in manifest.get("replaced", []) and (home / rel).exists() and not untouched(rel):
-            skipped.append(rel)
-            continue
-        if rel in manifest.get("removed", []) and (home / rel).exists() and not force:
-            skipped.append(rel)  # aynı adla yeni bir dosya koymuşsun: üzerine yazılmaz
-            continue
-        _write_atomic(home / rel, src.read_bytes())
         back += 1
-    manifest["state"] = "geri_alindi"
+        parent = p.parent  # güncellemenin açtığı, artık boş kalan klasörler (ör. .github/workflows)
+        while parent != home and home in parent.parents:
+            try:
+                parent.rmdir()
+            except OSError:
+                break
+            parent = parent.parent
+    for key in ("replaced", "removed"):
+        for rel in manifest.get(key, []):
+            src = eski / rel
+            if not _safe_rel(rel) or not src.is_file():
+                continue
+            if (home / rel).exists() and (not untouched(rel) if key == "replaced" else not force):
+                skipped.append(rel)  # sonradan elle değişmiş / aynı adla yeni dosya konmuş: üzerine yazılmaz
+                continue
+            try:
+                _write_atomic(home / rel, src.read_bytes())
+            except OSError:
+                failed.append(rel)
+                left[key].append(rel)
+                continue
+            back += 1
+    if failed:
+        manifest.update(left, state="yarim")  # yalnız geri konamayanlar kalır: tekrar Geri al onları dener
+    else:
+        manifest["state"] = "geri_alindi"
     try:
         _write_manifest(folder, manifest)
     except OSError:
         pass
-    return back, skipped
+    return back, skipped, failed
 
 
 def apply(expected=None, home=HOME):
@@ -305,17 +384,17 @@ def apply(expected=None, home=HOME):
     if not _lock.acquire(blocking=False):
         raise UpdateError("Bir güncelleme zaten sürüyor.")
     try:
-        latest = _target()
+        latest, disk = _target(home)
         if expected and updater.parse_version(expected) != updater.parse_version(latest):
             raise UpdateError(f"Son sürüm değişti (v{latest}); önizlemeyi yenileyip tekrar deneyin.")
         tree = fetch_tree(f"v{latest}")
         if tree is None:
             raise UpdateError(f"v{latest} sürümünün dosyaları GitHub'da bulunamadı.")
-        base = fetch_tree(f"v{VERSION}")
+        base = fetch_tree(f"v{disk}")
         files = verified_files(fetch_zip(f"v{latest}"), tree)
-        folder, manifest = install(files, tree, base, latest, home)
+        folder, manifest = install(files, tree, base, latest, home, from_version=disk)
         req_changed = "requirements.txt" in manifest["replaced"] + manifest["added"]
-        return {"ok": True, "from": VERSION, "to": latest, "replaced": len(manifest["replaced"]),
+        return {"ok": True, "from": disk, "to": latest, "replaced": len(manifest["replaced"]),
                 "added": len(manifest["added"]), "removed": len(manifest["removed"]), "kept": manifest["kept"][:50],
                 "backup": str(folder), "restart": True,
                 "pip": "python -m pip install -r requirements.txt" if req_changed else None}
@@ -324,6 +403,7 @@ def apply(expected=None, home=HOME):
 
 
 def last_backup(home=HOME):
+    """Geri alınabilecek son güncelleme: (klasör, kayıt) ya da (None, None). Yarım kalmış geri alma da sayılır."""
     root = home / BACKUPS
     cands = sorted((p for p in root.glob("guncelleme-*") if (p / "manifest.json").is_file()), key=lambda p: p.name)
     for folder in reversed(cands):
@@ -331,20 +411,24 @@ def last_backup(home=HOME):
             m = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        if m.get("state") == "tamam":
+        if m.get("state") in ("tamam", "yarim"):
             return folder, m
     return None, None
 
 
 def undo(home=HOME):
-    """Son tamamlanmış güncellemeyi geri alır."""
+    """Son güncellemeyi geri alır (internetsiz). Açık dosya yüzünden yarım kalırsa yalnız kalanlar yeniden denenir."""
     if not _lock.acquire(blocking=False):
         raise UpdateError("Bir güncelleme sürüyor; bitince tekrar deneyin.")
     try:
         folder, m = last_backup(home)
         if folder is None:
             raise UpdateError("Geri alınacak güncelleme bulunamadı.")
-        back, skipped = _rollback(folder, m, home)  # internetsiz çalışır: kayıt ve yedek yeter
+        back, skipped, failed = _rollback(folder, m, home)
+        if failed:
+            raise UpdateError(f"Geri alma yarım kaldı: {back} dosya eski hâline döndü, {len(failed)} dosya açık ya da "
+                              f"salt okunur olduğu için dönemedi ({_names(failed)}). O dosyaları kapatıp Geri al'a "
+                              "tekrar basın; yalnız kalanlar denenir.")
         return {"ok": True, "to": m.get("from"), "restored": back, "skipped": skipped[:50], "restart": True}
     finally:
         _lock.release()
@@ -356,8 +440,8 @@ def safe(fn, *a, **k):
         return fn(*a, **k)
     except UpdateError as e:
         return {"ok": False, "error": str(e)}
-    except (OSError, ValueError) as e:
-        return {"ok": False, "error": f"Güncelleme yapılamadı ({type(e).__name__}); dosyalara dokunulmadı."}
+    except (OSError, ValueError) as e:  # buraya gelen hata dosya yazmadan önceki adımlardandır (indirme, okuma)
+        return {"ok": False, "error": f"Güncelleme yapılamadı ({type(e).__name__})."}
 
 
 if __name__ == "__main__":  # komut satırından: python selfupdate.py [--uygula | --geri-al]

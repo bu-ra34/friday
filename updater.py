@@ -97,8 +97,16 @@ def info():
     """/api/update cevabı (anahtar ve asset API adresi yok)."""
     with _lock:
         c = dict(_cache)
+    disk, installed, can_undo = VERSION, None, False
+    try:  # tek tuş güncelleme (selfupdate.py): diskte kurulmuş ama FRIDAY henüz yeniden açılmamış olabilir
+        import selfupdate
+        st = selfupdate.status()
+        disk, installed, can_undo = st["disk"], st["installed"], st["can_undo"]
+    except Exception:  # noqa: BLE001  bilgi uçu hiçbir zaman bozulmasın
+        pass
     return {"ok": True, "current": VERSION, "latest": c["latest"], "notes": c["notes"], "url": c["url"],
-            "apk": bool(c["apk_url"]), "pc": bool(c["latest"]) and newer(c["latest"]), "checked": c["checked"]}
+            "apk": bool(c["apk_url"]), "pc": bool(c["latest"]) and newer(c["latest"], disk), "checked": c["checked"],
+            "installed": installed, "can_undo": can_undo}
 
 
 def event():
@@ -107,7 +115,7 @@ def event():
     if not i["latest"]:
         return None
     return {"type": "update_available", "version": i["latest"], "notes": i["notes"], "url": i["url"],
-            "apk": i["apk"], "pc": i["pc"]}
+            "apk": i["apk"], "pc": i["pc"], "installed": i["installed"], "can_undo": i["can_undo"]}
 
 
 def check(emit=None):

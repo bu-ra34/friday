@@ -212,6 +212,145 @@ class TestRollback(Base):
         self.assertEqual(self.read("friday.py"), OLD["friday.py"])
 
 
+class WindowsLocks:
+    """Windows davranışı: başka programın açık tuttuğu dosya yazmaya açılamaz, yerine dosya konamaz ve silinemez;
+    salt okunur dosya da öyle. Linux'ta (ve root olarak) gerçek kilit olmadığı için sahtelenir."""
+
+    def __init__(self, test, home):
+        self.locked, self.readonly, self.home = set(), set(), home
+        real_replace, real_open, real_access, real_unlink = su.os.replace, open, su.os.access, Path.unlink
+        locks = self
+
+        def hit(path):
+            p = Path(path).resolve()
+            return p in {(home / r).resolve() for r in locks.locked | locks.readonly}
+
+        def replace(src, dst):
+            if hit(dst):
+                raise PermissionError(13, "Erişim engellendi", str(dst))
+            return real_replace(src, dst)
+
+        def fake_open(path, mode="r", *a, **k):
+            if any(c in mode for c in "wa+") and hit(path):
+                raise PermissionError(13, "Erişim engellendi", str(path))
+            return real_open(path, mode, *a, **k)
+
+        def access(path, mode, *a, **k):
+            if mode & su.os.W_OK and Path(path).resolve() in {(home / r).resolve() for r in locks.readonly}:
+                return False
+            return real_access(path, mode, *a, **k)
+
+        def unlink(self_path, missing_ok=False):
+            if hit(self_path):
+                raise PermissionError(13, "Erişim engellendi", str(self_path))
+            return real_unlink(self_path, missing_ok=missing_ok)
+        for p in (mock.patch.object(su.os, "replace", replace), mock.patch.object(su, "open", fake_open, create=True),
+                  mock.patch.object(su.os, "access", access), mock.patch.object(Path, "unlink", unlink)):
+            p.start()
+            test.addCleanup(p.stop)
+
+
+class TestWindowsLocks(Base):
+    def setUp(self):
+        super().setUp()
+        self.win = WindowsLocks(self, self.home)
+
+    def leftovers(self):
+        return [str(p) for p in self.home.rglob("*.friday-yeni")]
+
+    def test_locked_or_readonly_file_refused_before_start(self):
+        before = self.snapshot()
+        self.win.locked.add("turn.py")
+        r = su.safe(su.apply, "1.1", home=self.home)
+        self.assertFalse(r["ok"])
+        self.assertIn("açık ya da salt okunur: turn.py", r["error"])
+        self.assertIn("dokunulmadı", r["error"])
+        self.win.locked.clear()
+        self.win.readonly.add("friday.py")
+        self.assertIn("friday.py", su.safe(su.apply, "1.1", home=self.home)["error"])
+        self.assertEqual(self.snapshot(), before)
+        self.assertFalse((self.home / "backups").exists())
+        self.assertEqual(su.plan(self.home)["busy"], ["friday.py"])  # önizleme de söyler
+
+    def test_lock_appearing_midway_rolls_back_with_true_message(self):
+        before = self.snapshot()
+        real = su.install
+
+        def lock_after_check(*a, **k):  # ön kontrolden sonra bir program dosyayı açtı
+            with mock.patch.object(su, "busy_files", return_value=[]):
+                self.win.locked.add("turn.py")
+                return real(*a, **k)
+        with mock.patch.object(su, "install", lock_after_check):
+            r = su.safe(su.apply, "1.1", home=self.home)
+        self.assertFalse(r["ok"])
+        self.assertIn("bütün dosyalar eski hâline getirildi", r["error"])
+        self.assertIn("turn.py", r["error"])
+        self.assertNotIn("dokunulmadı", r["error"])
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.leftovers(), [])  # guard.py.friday-yeni gibi artık kalmaz
+
+    def test_rollback_blocked_too_is_reported_and_undo_finishes_later(self):
+        real_write = su._write_atomic
+        state = {"n": 0}
+
+        def write(path, data):
+            state["n"] += 1
+            if Path(path).name == "turn.py" and state["n"] < 10:
+                self.win.locked.add("friday.py")  # turn.py yazılırken friday.py (yeni hâliyle) açıldı
+                raise PermissionError(13, "Erişim engellendi", str(path))
+            return real_write(path, data)
+        with mock.patch.object(su, "_write_atomic", write), mock.patch.object(su, "busy_files", return_value=[]):
+            r = su.safe(su.apply, "1.1", home=self.home)
+        self.assertIn("geri konamadı: friday.py", r["error"])
+        self.assertIn("Geri al", r["error"])
+        self.win.locked.clear()
+        self.assertTrue(su.undo(self.home)["ok"])
+        self.assertEqual(self.read("friday.py"), OLD["friday.py"])
+        self.assertEqual(self.leftovers(), [])
+
+    def test_undo_with_locked_file_reports_partial_and_retry_finishes(self):
+        before = self.snapshot()
+        su.apply("1.1", home=self.home)
+        self.win.locked.add("friday.py")  # FRIDAY ya da bir editör dosyayı açık tutuyor
+        r = su.safe(su.undo, self.home)
+        self.assertFalse(r["ok"])
+        self.assertIn("yarım kaldı", r["error"])
+        self.assertIn("friday.py", r["error"])
+        self.assertNotIn("dokunulmadı", r["error"])
+        self.assertEqual(self.read("voice.py"), OLD["voice.py"])  # diğerleri döndü
+        self.assertEqual(self.read("friday.py"), NEW["friday.py"])
+        self.assertTrue(su.status(self.home)["can_undo"] or su.last_backup(self.home)[0])  # yeniden denenebilir
+        self.win.locked.clear()
+        r2 = su.undo(self.home)
+        self.assertTrue(r2["ok"])
+        self.assertEqual(r2["restored"], 1)  # yalnız kalan dosya
+        self.assertEqual(self.snapshot(), before)
+
+
+class TestAfterInstallBeforeRestart(Base):
+    def test_status_shows_installed_and_second_update_refused(self):
+        su.apply("1.1", home=self.home)
+        st = su.status(self.home)
+        self.assertEqual(st["installed"], "1.1")  # FRIDAY henüz 1.0 çalışıyor
+        self.assertTrue(st["can_undo"])
+        with mock.patch.object(su, "HOME", self.home):
+            i = updater.info()
+        self.assertEqual((i["installed"], i["can_undo"], i["pc"]), ("1.1", True, False))  # "Güncelle" yerine Geri al
+        r = su.safe(su.apply, "1.1", home=self.home)
+        self.assertFalse(r["ok"])
+        self.assertIn("zaten kuruldu", r["error"])
+        self.assertEqual(len(list((self.home / "backups").glob("guncelleme-*"))), 1)  # boş ikinci yedek yok
+        u = su.undo(self.home)
+        self.assertGreater(u["restored"], 0)  # ilk Geri al gerçekten geri alır
+        self.assertEqual(self.read("friday.py"), OLD["friday.py"])
+        self.assertIsNone(su.status(self.home)["installed"])
+
+    def test_nothing_to_change_makes_no_backup(self):
+        with self.assertRaises(su.UpdateError):
+            su.install({}, tree(OLD), tree(OLD), "1.1", self.home)
+        self.assertFalse((self.home / "backups").exists())
+
+
 class TestOwnerOnly(unittest.TestCase):
     def setUp(self):
         import ui

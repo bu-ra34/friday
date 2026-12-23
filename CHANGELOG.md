@@ -13,7 +13,13 @@
   **Geri al** düğmesi son güncellemeyi internetsiz geri alır. Komut satırı: `python selfupdate.py` (önizleme),
   `--uygula`, `--geri-al`.
 - Yalnız bilgisayardaki pencereden başlar: telefon/uzak istekler ve FRIDAY'in kendisi (model) güncelleme başlatamaz.
-- Windows'ta henüz denenmedi (açık dosya yüzünden yarıda kalma ve geri dönüş Linux'ta sınandı).
+- Açık ya da salt okunur dosya varsa güncelleme başlamadan söylenir. Yarıda bir dosya kilitlenirse kalanlar geri
+  konur ve mesaj gerçekte ne olduğunu söyler; geri alma kilitli dosyada durmaz, kalan dosyalar Geri al'a tekrar
+  basınca denenir.
+- Kurulduktan sonra FRIDAY yeniden açılana kadar bildirim "kuruldu, yeniden aç" ve Geri al gösterir (sayfa yenilense
+  de); ikinci kez güncellemek boş bir yedek oluşturmaz.
+- Windows'ta denendi (geçici klasörde 1.0 -> 1.1); bulunan üç hata düzeltildi, düzeltmelerin Windows'ta yeniden
+  denenmesi bekliyor.
 
 ## 1.1 (23 Aralık 2026)
 

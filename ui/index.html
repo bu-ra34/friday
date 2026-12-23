@@ -7862,6 +7862,8 @@ function verNewer(a, b) {
 }
 function updateShow(ev) {
   if (!ev || !ev.version) return;
+  if (!Android && !ev.fresh) { updateCheck(); return; }  // yeniden oynatılan olay eski olabilir: durumu sunucudan al
+  if (!Android && ev.installed) { pcInstalledBanner(ev.installed, ev.can_undo); return; }
   let appVer = null;
   if (Android) { try { appVer = Android.version && Android.version(); } catch (_) { appVer = null; } }
   const forApk = !!(Android && appVer && verNewer(ev.version, appVer));
@@ -7919,25 +7921,48 @@ async function pcUpdate(box, version) {
   if (r.pip) done += ' Yeni paketler için bir kez çalıştır: ' + r.pip;
   done += ' Değişikliklerin geçerli olması için FRIDAY\'i kapatıp yeniden aç.';
   updSay(box, done);
+  pcUndoRow(box, true);
+}
+// Kurulmuş ama FRIDAY henüz yeniden açılmamış (sayfa yenilense de "Güncelle" yerine bu görünür)
+function pcInstalledBanner(ver, canUndo) {
+  const old = document.querySelector('.upd-banner'); if (old) old.remove();
+  const box = h('div', 'upd-banner');
+  box.setAttribute('role', 'status');
+  box.append(h('b', null, 'v' + String(ver).replace(/^v/i, '') + ' kuruldu'));
+  box.append(h('div', 'upd-row'));
+  updSay(box, 'Değişikliklerin geçerli olması için FRIDAY\'i kapatıp yeniden aç.');
+  pcUndoRow(box, canUndo);
+  document.body.append(box);
+}
+function pcUndoRow(box, canUndo) {
   const row = box.querySelector('.upd-row');
   row.textContent = '';
-  const u = h('button', null, 'Geri al');
-  u.onclick = async () => {
-    if (!window.confirm('Son güncelleme geri alınsın mı? (Güncellemeden sonra kendin değiştirdiğin dosyalara dokunulmaz.)')) return;
-    const g = await postJSON('/api/update/undo', { confirm: true });
-    updSay(box, g.ok ? ('Geri alındı: v' + g.to + ' dosyaları yerine kondu (' + g.restored + ' dosya). FRIDAY\'i yeniden aç.')
-      : (g.error || 'Geri alınamadı.'), g.ok ? null : 'error');
-    if (g.ok) u.remove();
-  };
+  if (canUndo) {
+    const u = h('button', null, 'Geri al');
+    u.onclick = async () => {
+      if (!window.confirm('Son güncelleme geri alınsın mı? (Güncellemeden sonra kendin değiştirdiğin dosyalara dokunulmaz.)')) return;
+      u.disabled = true;
+      const g = await postJSON('/api/update/undo', { confirm: true });
+      u.disabled = false;
+      if (g.ok) {
+        updSay(box, 'Geri alındı: v' + g.to + ' dosyaları yerine kondu (' + g.restored + ' dosya). FRIDAY\'i kapatıp yeniden aç.');
+        u.remove();
+      } else {
+        updSay(box, g.error || 'Geri alınamadı.', 'error');  // yarım kaldıysa düğme kalır: kalanlar yeniden denenir
+      }
+    };
+    row.append(u);
+  }
   const c = h('button', null, 'Kapat');
   c.onclick = () => box.remove();
-  row.append(u, c);
+  row.append(c);
 }
 async function updateCheck() {
   try {
     const r = await fetch('/api/update?t=' + encodeURIComponent(TOKEN), { cache: 'no-store' });
     const d = await r.json();
-    if (d && d.latest) updateShow({ version: d.latest, notes: d.notes, url: d.url, apk: d.apk, pc: d.pc });
+    if (d && d.latest) updateShow({ version: d.latest, notes: d.notes, url: d.url, apk: d.apk, pc: d.pc,
+                                    installed: d.installed, can_undo: d.can_undo, fresh: true });
   } catch (_) {}
 }
 
