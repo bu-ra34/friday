@@ -12,10 +12,12 @@ import re
 import threading
 import time
 import urllib.error
+from concurrent.futures import ThreadPoolExecutor
 
 import desktop
 import guard
 import longmem
+import perf
 import uibridge
 
 F = None  # friday modülü; friday.py içe aktarırken bind() ile bağlar
@@ -492,7 +494,95 @@ def skill_turn_note(user_text, person):
     return f"\n\n{note}" if note else ""
 
 
+# Aynı anda çalışabilen araçlar: yalnız okur, ekranı/fareyi/tarayıcıyı/modeli kullanmaz (birbirini beklemesi gereksiz)
+PARALLEL_SAFE = frozenset({
+    "web_search", "read_url", "read_file", "find_files", "search_code", "search_documents", "search_history",
+    "recall", "list_reminders", "list_events", "google_events", "read_mail", "open_mail", "read_doc", "find_docs",
+    "code_symbols", "code_search", "code_read", "rag_search", "rag_list", "list_invoices", "workflow_list",
+    "skill_list", "goal_status", "who_what", "list_tasks", "list_routines", "watch_list", "spotify_now",
+    "spotify_playlists", "spotify_taste", "spotify_playlist_tracks",
+})
+PARALLEL_MAX = 4
+
+
+def parallel_ok(calls):
+    """Birden çok çağrının hepsi güvenli okuma aracıysa True. Paralel çalışma FRIDAY_PARALLEL=0 ile kapanır."""
+    if len(calls) < 2 or os.environ.get("FRIDAY_PARALLEL", "1") == "0":
+        return False
+    return all((c.get("function") or {}).get("name") in PARALLEL_SAFE for c in calls)
+
+
+def _thread_context():
+    """İş parçacığına özel durum (threading.local): arayüz turu mu (onay kartı), arka plan işi mi (soru sorulamaz,
+    Gmail/Spotify girişi tarayıcı açmaz). Paralel araç işçileri bunları görmezse onay konsola düşer ya da arka plan
+    işinde tarayıcı açılabilir: bu yüzden kopyalanıp işçide yeniden kurulur."""
+    import sys
+    out = []
+    for mod, name in (("friday", "UI_THREAD"), ("friday", "BG"), ("gmail", "QUIET"), ("spotify", "QUIET")):
+        m = F if mod == "friday" else sys.modules.get(mod)
+        loc = getattr(m, name, None) if m is not None else None
+        if loc is not None:
+            out.append((loc, dict(getattr(loc, "__dict__", {}))))
+    return out
+
+
+def _in_context(ctx, fn, *args, **kw):
+    for loc, values in ctx:
+        loc.__dict__.update(values)
+    try:
+        return fn(*args, **kw)
+    finally:
+        for loc, values in ctx:  # havuz iş parçacığı yeniden kullanılır: durumu temizle
+            for k in values:
+                loc.__dict__.pop(k, None)
+
+
+def _run_call(call, messages, person, mouse_mode, live=True):
+    """Tek araç çağrısı: ekrana yazar, arayüze olay yollar, call_tool ile çalıştırır. live=False (paralel): canlı
+    çıktı akışı kapalı, çünkü F.LIVE_OUT tek araç içindir. Dönüş: (fn, sonuç, sınıf, ham, ms)."""
+    fn = call["function"]
+    if fn["name"] not in ("run_shell", "run_python", *desktop.TOOLS):
+        shown = fn.get("arguments")  # model argümanları nesne yerine metin de yollayabilir
+        print(f"  [{fn['name']}] "
+              + ", ".join(str(v)[:80] for v in (shown.values() if isinstance(shown, dict) else [shown or ""])))
+    ev = {"type": "tool", "name": fn["name"], "detail": F.tool_detail(fn.get("arguments"))}
+    if not person:  # canlı akış paneli: tam argümanlar (komut, kod...) yalnız sahibe
+        ev["args"] = uibridge.live_args(fn.get("arguments"))
+    F.UI_EMIT(ev)
+    getattr(F, "FIRST_TOKEN", threading.Event()).set()
+    result, raw, status, t0 = None, None, "fail", time.monotonic()
+    F.PANELS.on = not person  # paneller (fotoğraf, mail...) sadece sahibin turunda
+    try:
+        if not person and live:
+            F.LIVE_OUT = lambda t, _n=fn["name"]: F.UI_EMIT(
+                {"type": "tool_output", "name": _n, "text": uibridge.live_text(t, 4000)})
+        result, status, raw = call_tool(fn["name"], fn.get("arguments"), messages, person, mouse_mode)
+    finally:  # raw None: araç yarıda kesildi (Durdur / Ctrl+C)
+        if live:
+            F.LIVE_OUT = None
+            F.PANELS.on = False
+        ms = int((time.monotonic() - t0) * 1000)
+        F.UI_EMIT(F.tool_done(fn["name"], raw, ms, owner=not person))
+    return fn, result, status, raw, ms
+
+
 def respond(user, messages, speaker=None, person=None):
+    """Tur profili (perf.py) ile sarılmış asıl tur: her aşamanın süresi kaydedilir, ölçüm hiçbir zaman turu bozmaz."""
+    perf.begin("kişi" if person else "sahip", user)
+    kind = "model"
+    try:
+        return _respond(user, messages, speaker, person)
+    except Stopped:
+        kind = "durduruldu"
+        raise
+    except BaseException:
+        kind = "hata"
+        raise
+    finally:
+        perf.end(kind)
+
+
+def _respond(user, messages, speaker=None, person=None):
     """Kullanıcı mesajını geçmişe ekler, model + araç döngüsünü çalıştırır, temiz cevabı döndürür.
     person: sahip değil tanıştırılmış biri konuşuyor (people() kaydı): hitap onunki, yan yuva (sohbet yuvası sahibin
     istem önbelleğini tutar), araçlar seviyesine göre süzülür ve her çağrı önce check_call'dan geçer."""
@@ -543,7 +633,9 @@ def respond(user, messages, speaker=None, person=None):
             raise Stopped(stream.text)
         if think:
             print("(düşünüyor...)", end="\r", flush=True)
+        t_prep = time.monotonic()
         fit_context(messages, specs)
+        prep_ms = (time.monotonic() - t_prep) * 1000
         # Adım sınırı: testte model doğru düğmeye bastığını anlamayıp aynı tıklamayı sonsuza dek tekrarladı
         base_steps = eprof.get("step_limit", MAX_STEPS) if MAX_STEPS == 15 else MAX_STEPS
         code_steps = eprof.get("code_steps", CODE_MAX_STEPS) if CODE_MAX_STEPS == 45 else CODE_MAX_STEPS
@@ -551,9 +643,16 @@ def respond(user, messages, speaker=None, person=None):
         tools = specs if steps < step_limit else None
         # canlı akış paneli: modelin düşünceleri yalnız sahibin turunda arayüze akar (friday.chat_once okur)
         F.ON_THINK = None if person else (lambda t: F.UI_EMIT({"type": "think_delta", "text": t}))
+        t_llm, first_tok = time.monotonic(), [None]
+
+        def feed(text, _feed=stream.feed):
+            if first_tok[0] is None and text:
+                first_tok[0] = time.monotonic()
+            _feed(text)
         try:
-            msg = F.chat_once(F.MODEL, messages, tools, think=False if not F.THINK else think, on_text=stream.feed,
+            msg = F.chat_once(F.MODEL, messages, tools, think=False if not F.THINK else think, on_text=feed,
                             slot=F.SIDE_SLOT if person else F.CHAT_SLOT)
+            perf.llm(t_llm, first_tok[0], getattr(F, "STATS", None), prep_ms)
         except OSError as e:
             body = ""
             if isinstance(e, urllib.error.HTTPError):
@@ -620,33 +719,29 @@ def respond(user, messages, speaker=None, person=None):
             break
         called.update(c["function"]["name"] for c in msg["tool_calls"])
         fake_click = bool(CLICK_CLAIM.search(msg["content"])) and not called & CLICK_TOOLS
-        for call in msg["tool_calls"]:
-            if CANCEL.is_set():  # sıradaki araç çalışmasın; yarım tur geçmişten silinir (drop_turn)
-                raise Stopped(stream.text)
-            fn = call["function"]
-            if fn["name"] not in ("run_shell", "run_python", *desktop.TOOLS):
-                shown = fn.get("arguments")  # model argümanları nesne yerine metin de yollayabilir
-                print(f"  [{fn['name']}] "
-                      + ", ".join(str(v)[:80] for v in (shown.values() if isinstance(shown, dict) else [shown or ""])))
-            ev = {"type": "tool", "name": fn["name"], "detail": F.tool_detail(fn.get("arguments"))}
-            if not person:  # canlı akış paneli: tam argümanlar (komut, kod...) yalnız sahibe
-                ev["args"] = uibridge.live_args(fn.get("arguments"))
-            F.UI_EMIT(ev)
-            getattr(F, "FIRST_TOKEN", threading.Event()).set()
-            result, raw, status, t0 = None, None, "fail", time.monotonic()
-            F.PANELS.on = not person  # paneller (fotoğraf, mail...) sadece sahibin turunda
-            try:
-                if not person:
-                    F.LIVE_OUT = lambda t, _n=fn["name"]: F.UI_EMIT(
-                        {"type": "tool_output", "name": _n, "text": uibridge.live_text(t, 4000)})
-                result, status, raw = call_tool(fn["name"], fn.get("arguments"), messages, person, mouse_mode)
-            finally:  # raw None: araç yarıda kesildi (Durdur / Ctrl+C)
-                F.LIVE_OUT = None
-                F.PANELS.on = False
-                F.UI_EMIT(F.tool_done(fn["name"], raw, int((time.monotonic() - t0) * 1000), owner=not person))
+        calls = msg["tool_calls"]
+        if CANCEL.is_set():  # sıradaki araç çalışmasın; yarım tur geçmişten silinir (drop_turn)
+            raise Stopped(stream.text)
+        def record(fn, result, status, raw, ms, par=False):
+            perf.tool(fn["name"], ms, parallel=par)
             stream.tools_used = stream.tools_used or (status == "ok" and guard.is_action(fn["name"]))
             longmem.note_tool(lm, fn["name"], raw, status)
             messages.append({"role": "tool", "tool_name": fn["name"], "content": str(result)})
+        # Paralel yalnız sahibin turunda: misafirde bir çağrı engel koyarsa (ban) sonraki çağrılar hemen durmalı
+        if not person and parallel_ok(calls):  # birbirinden bağımsız okuma araçları aynı anda: en yavaşı kadar
+            ctx = _thread_context()  # arayüz turu / arka plan işi bilgisi iş parçacığına özel: işçilere taşınır
+            with ThreadPoolExecutor(max_workers=min(len(calls), PARALLEL_MAX)) as pool:
+                done = list(pool.map(lambda c: _in_context(ctx, _run_call, c, messages, person, mouse_mode,
+                                                           live=False), calls))
+            F.PANELS.on = False
+            for item in done:
+                record(*item, par=True)
+        else:
+            # Sırayla: her sonuç hemen geçmişe girer; sonraki araç güvenilmez içerik onayında (taint) onu görür
+            for call in calls:
+                if CANCEL.is_set():
+                    raise Stopped(stream.text)
+                record(*_run_call(call, messages, person, mouse_mode))
         if len(msg["tool_calls"]) == 1:
             c0 = msg["tool_calls"][0]["function"]
             sig = (c0["name"], json.dumps(c0.get("arguments") or {}, sort_keys=True, ensure_ascii=False, default=str))

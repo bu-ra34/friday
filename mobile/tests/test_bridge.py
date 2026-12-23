@@ -256,6 +256,9 @@ class PhoneControls(unittest.TestCase):
         cls.phone = phone
         core.TOOLS.clear()
         core.TOOLS.update(saved)
+        # phone'un araç kayıtları geri alındı; modül önbellekte kalırsa sonraki "import phone" (test_core) kaydı
+        # yeniden yapmaz ve yönlendirme telefon araçlarını bulamaz (sıraya bağlı hata): önbellekten çıkar
+        sys.modules.pop("phone", None)
 
     def test_brightness(self):
         with mock.patch.object(self.phone, "_run", return_value=(True, "")) as run:

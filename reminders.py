@@ -113,8 +113,11 @@ def notify(title, text):
           "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier("
           "'{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe')"
           ".Show([Windows.UI.Notifications.ToastNotification]::new($x))")
-    subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True,
-                   creationflags=subprocess.CREATE_NO_WINDOW)
+    try:  # bildirim gösterilemese de hatırlatıcı döngüsü takılmasın
+        subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, timeout=20,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.SubprocessError):
+        pass
 
 
 def start(on_due):

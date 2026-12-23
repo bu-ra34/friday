@@ -1322,6 +1322,10 @@ html[data-mode="light"] :is(.mail-meta h3) { color: var(--text); }
 .issue { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 10px; padding: 9px 12px; border-radius: 10px;
   border: 1px solid var(--bad); background: rgba(255, 70, 100, .1); color: var(--bad); font-size: 13.5px; }
 .issue .ic { width: 16px; height: 16px; flex: none; }
+/* hız rozeti: her cevabın altında ne kadar sürdüğü (tur profili, perf.py) */
+.perfbadge { display: inline-flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; font-size: 11px; color: var(--muted, #8a8f98);
+  opacity: .75; font-variant-numeric: tabular-nums; cursor: help; }
+.perfbadge b { font-weight: 600; color: var(--text); opacity: .9; }
 .issue .issue-t { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; color: var(--text); }
 .issue .issue-t b { color: var(--bad); font-weight: 600; }
 .issue button { height: 28px; padding: 0 12px; border-radius: 8px; cursor: pointer; font: inherit; font-size: 12.5px; color: var(--text); background: rgba(255, 70, 100, .16); border: 1px solid var(--bad); }
@@ -3864,6 +3868,9 @@ function handleEvent(ev) {
     case 'turn_issue':
       showTurnIssue(ev);
       break;
+    case 'perf':
+      showPerf(ev);
+      break;
     case 'effort':
       if (ev.level) setEffort(ev.level);
       if (ev.code_mode !== undefined) setCodeMode(!!ev.code_mode);
@@ -3934,6 +3941,28 @@ function addFeedback(t) {
   t.body.append(fb);
 }
 
+/* ---------- hız rozeti (perf): cevabın ne kadar sürdüğü, ilk söz, üretim hızı, önbellek ---------- */
+function perfSec(ms) { const n = Number(ms); return n >= 1000 ? (n / 1000).toFixed(1).replace('.', ',') + ' sn' : Math.round(n) + ' ms'; }
+function showPerf(ev) {
+  if (!ev || !(Number(ev.total_ms) >= 0)) return;
+  const last = el.thread.lastElementChild;
+  if (!last || !last.classList.contains('assistant')) return;
+  const body = last.querySelector('.abody');
+  if (!body) return;
+  body.querySelectorAll('.perfbadge').forEach((x) => x.remove());
+  const box = h('div', 'perfbadge');
+  const part = (label, val) => { const s = h('span'); s.append(document.createTextNode(label + ' '), h('b', null, val)); box.append(s); };
+  if (ev.kind && ev.kind !== 'model') part('⚡', 'anında · ' + perfSec(ev.total_ms));
+  else {
+    part('⏱', perfSec(ev.total_ms));
+    if (Number(ev.ttft_ms) > 0) part('ilk söz', perfSec(ev.ttft_ms));
+    if (Number(ev.tps) > 0) part('hız', String(ev.tps).replace('.', ',') + ' tok/sn');
+    if (ev.cache_pct !== undefined && ev.cache_pct !== null) part('önbellek', '%' + ev.cache_pct);
+    if (Number(ev.tools_ms) > 0) part('araçlar', perfSec(ev.tools_ms));
+  }
+  box.title = 'Bu cevabın süresi. Ayrıntılı tablo: python perf.py';
+  body.append(box);
+}
 /* ---------- tur sorunu (turn_issue): kırmızı uyarı + Tekrar dene ---------- */
 function showTurnIssue(ev) {
   let msg = ui.turn && !ui.turn.ended ? ui.turn.el : null;

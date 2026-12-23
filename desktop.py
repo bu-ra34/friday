@@ -139,12 +139,15 @@ def _spotify_title():
     """Spotify masaüstü uygulaması çalarken pencere başlığı 'Sanatçı - Şarkı' olur."""
     import ctypes
     import subprocess
-    out = subprocess.run(["powershell", "-NoProfile", "-Command",
-                          "[Console]::OutputEncoding=[Text.Encoding]::UTF8; "
-                          "(Get-Process Spotify -ErrorAction SilentlyContinue | "
-                          "Where-Object MainWindowTitle).MainWindowTitle"],
-                         capture_output=True, text=True, encoding="utf-8", errors="replace").stdout.strip()
-    return out
+    try:  # PowerShell takılırsa (WMI/profil) arayüzün şarkı çipi ve medya tuşları sonsuza dek beklemesin
+        out = subprocess.run(["powershell", "-NoProfile", "-Command",
+                              "[Console]::OutputEncoding=[Text.Encoding]::UTF8; "
+                              "(Get-Process Spotify -ErrorAction SilentlyContinue | "
+                              "Where-Object MainWindowTitle).MainWindowTitle"],
+                             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return (out or "").strip()
 
 
 @_safe

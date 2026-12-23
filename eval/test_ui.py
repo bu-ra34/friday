@@ -118,8 +118,10 @@ class Rec:
         with self.lock:
             self.events.append(event)
 
-    def kinds(self):
-        return [e["type"] + (f":{e['state']}" if e["type"] == "state" else "") for e in self.events]
+    def kinds(self, perf=False):
+        """Olay türleri sırayla. Hız rozeti olayı (perf, tur profili) ayrı denetlenir: varsayılan sayılmaz."""
+        return [e["type"] + (f":{e['state']}" if e["type"] == "state" else "") for e in self.events
+                if perf or e["type"] != "perf"]
 
 
 class ServerBase(unittest.TestCase):
@@ -683,7 +685,13 @@ class TestTurnEvents(HookBase):
         self.assertEqual(kinds[:first_delta], ["user", "state:thinking", "tool", "tool_done", "assistant_start"])
         self.assertEqual(kinds[-2:], ["assistant_end", "state:idle"])
         self.assertTrue(all(k == "assistant_delta" for k in kinds[first_delta:-2]))
-        ev = self.rec.events
+        # hız rozeti: cevap bittikten sonra, turun süresi ve araç süresiyle
+        self.assertEqual(self.rec.kinds(perf=True)[-3:], ["assistant_end", "perf", "state:idle"])
+        badge = next(e for e in self.rec.events if e["type"] == "perf")
+        self.assertEqual(badge["kind"], "model")
+        self.assertIsInstance(badge["total_ms"], int)
+        self.assertIn("tools_ms", badge)
+        ev = [e for e in self.rec.events if e["type"] != "perf"]
         self.assertEqual(ev[0], {"type": "user", "text": "istanbulda hava nasıl", "who": None, "source": "text"})
         self.assertEqual(ev[2], {"type": "tool", "name": "web_search", "detail": "istanbul hava durumu",
                                  "args": "query: istanbul hava durumu"})
@@ -696,6 +704,33 @@ class TestTurnEvents(HookBase):
         streamed = "".join(e["text"] for e in ev if e["type"] == "assistant_delta")
         self.assertEqual(streamed.strip(), end["text"])
         self.assertEqual(self.ran, ["istanbul hava durumu"])
+
+    def test_independent_read_tools_run_in_parallel(self):
+        seen = []
+
+        def slow(query):
+            seen.append((query, getattr(f.UI_THREAD, "active", None)))
+            time.sleep(0.4)
+            return f"sonuç {query}"
+        f.TOOLS["web_search"] = slow
+        two = {"role": "assistant", "content": "", "tool_calls": [
+            {"function": {"name": "web_search", "arguments": {"query": "a"}}},
+            {"function": {"name": "web_search", "arguments": {"query": "b"}}}]}
+        self.brain([two, {"role": "assistant", "content": "Efendim, ikisine de baktım."}])
+        s = self.session()
+        f.UI_THREAD.active = True
+        try:
+            start = time.monotonic()
+            with f.TURN_LOCK, contextlib.redirect_stdout(io.StringIO()):
+                s.handle("a ve b'yi ara")
+            took = time.monotonic() - start
+        finally:
+            f.UI_THREAD.active = False
+        self.assertLess(took, 0.75)  # sırayla olsa 0.8 sn
+        self.assertEqual(sorted(seen), [("a", True), ("b", True)])  # arayüz turu bilgisi işçilere taşındı
+        tool_msgs = [m["content"] for m in s.messages if m.get("role") == "tool"]
+        self.assertIn("sonuç a", tool_msgs[-2])  # sonuçlar çağrı sırasıyla (güvenilmez veri işaretiyle)
+        self.assertIn("sonuç b", tool_msgs[-1])
 
     def test_tool_error_still_done(self):
         f.TOOLS["web_search"] = lambda query: 1 / 0

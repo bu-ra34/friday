@@ -8,6 +8,8 @@ import threading
 import time
 from pathlib import Path
 
+import perf
+
 import numpy as np
 import sounddevice as sd
 
@@ -213,6 +215,7 @@ ON_OVERHEAR = None     # friday.py bağlar: fn(text, ts) snippet'i kalıcı olar
 GUEST_PRESENT = None   # friday.py bağlar: fn() -> bool, kadrajda sahip dışında biri (misafir/yabancı) varsa True
 OWNER_FACE_OK = None   # friday.py bağlar: fn() -> bool, kamera açıkken sahibin yüzü son anlarda görüldü mü (yoksa True)
 MIN_OVERHEAR_SEC = 1.5
+PRESYNTH = os.environ.get("FRIDAY_PRESYNTH", "1") != "0"  # sıradaki cümleyi önceden seslendir
 _speaking = [False, 0.0]  # [FRIDAY şu an konuşuyor mu, son konuşma bitiş anı]: kendi TTS'ini overhear etmesin
 
 
@@ -622,7 +625,9 @@ def wait_for_wake():
         if score is not None:  # kabul edilenlerin de skoru kayıtta görünsün: eşik gerçek kullanıma göre ayarlanacak
             print(f"  (ses tanındı — benzerlik {score:.2f}, kişi: {pid})", flush=True)
         # Komut aynı cümledeyse daha doğru olan small modelle yeniden yaz
+        t_stt = time.monotonic()
         full = _transcribe(_load_whisper(), audio, HINT, beam=5)
+        perf.pre("stt_ms", (time.monotonic() - t_stt) * 1000)
         m2 = WAKE.search(full)
         return (full[m2.end():] if m2 else "").strip(" ,.!?")
 
@@ -653,9 +658,11 @@ def listen(verify=False):
         if score is not None and pid is None:
             print(reject_hint(score), flush=True)
             return ""
+    t_stt = time.monotonic()
     segments, _ = _load_whisper().transcribe(audio.astype(np.float32) / 32768, language="tr", vad_filter=True,
                                              initial_prompt=HINT, condition_on_previous_text=False)
     text = " ".join(s.text.strip() for s in segments).strip()
+    perf.pre("stt_ms", (time.monotonic() - t_stt) * 1000)
     low = _tr_lower(text)
     if any(h in low for h in HALLUCINATIONS) and len(text) < 60:
         return ""
@@ -753,7 +760,10 @@ class Speaker:
         if not text:
             return
         self.stopped.clear()
+        ahead = self.q.unfinished_tasks > 0  # önünde çalan cümle var: bunu şimdiden sese çevir
         self.q.put(text)
+        if ahead and PRESYNTH:
+            threading.Thread(target=presynth, args=(text,), daemon=True).start()
         if BARGE_IN:
             self._start_monitor()
 
@@ -813,6 +823,7 @@ class Speaker:
         import queue
         self.stops += 1
         self.stopped.set()
+        _PRESYNTH.clear()
         while True:
             try:
                 self.q.get_nowait()
@@ -838,21 +849,66 @@ class Speaker:
         return None
 
 
+_SYNTH_LOCK = threading.Lock()   # piper tek modeli iki iş parçacığından aynı anda çalıştırmasın
+_PRESYNTH = {}                   # metin -> hazır ses parçaları [(ses, örnekleme hızı)] (sıradaki cümle)
+_PRESYNTH_MAX = 6
+
+
+def _synth(text):
+    """Metni sese çevirir: [(int16 dizi, örnekleme hızı)]. Kilitle: önceden hazırlama ile çakışmaz."""
+    from piper.config import SynthesisConfig
+    voice = _load_piper()
+    t = time.monotonic()
+    with _SYNTH_LOCK:
+        out = [(np.frombuffer(c.audio_int16_bytes, dtype=np.int16), c.sample_rate)
+               for c in voice.synthesize(text, SynthesisConfig(length_scale=SPEECH_SPEED))]
+    perf.tts((time.monotonic() - t) * 1000)
+    return out
+
+
+def presynth(text):
+    """Sıradaki cümleyi şimdiden sese çevirir (önceki cümle çalarken): cümleler arasında boşluk kalmaz.
+    Hata olursa sessizce vazgeçer; speak() o zaman kendisi üretir."""
+    plain = _speakable(text)
+    if not plain or plain in _PRESYNTH:
+        return
+    try:
+        audio = _synth(plain)
+    except Exception:
+        return
+    if len(_PRESYNTH) >= _PRESYNTH_MAX:
+        _PRESYNTH.pop(next(iter(_PRESYNTH)), None)
+    _PRESYNTH[plain] = audio
+
+
 def speak(text, stopped=None):
     text = _speakable(text)
     if not text:
         return
-    from piper.config import SynthesisConfig
-    voice = _load_piper()
-    # Cümle cümle üretip çalar; ilk cümle hazır olunca konuşmaya başlar
+    ready = _PRESYNTH.pop(text, None)
+    if ready is None:
+        from piper.config import SynthesisConfig
+        voice = _load_piper()
+
+        def gen():  # cümle cümle üretip çalar; ilk parça hazır olunca konuşmaya başlar
+            it = iter(voice.synthesize(text, SynthesisConfig(length_scale=SPEECH_SPEED)))
+            while True:
+                t = time.monotonic()
+                with _SYNTH_LOCK:
+                    chunk = next(it, None)
+                if chunk is None:
+                    return
+                perf.tts((time.monotonic() - t) * 1000)
+                yield np.frombuffer(chunk.audio_int16_bytes, dtype=np.int16), chunk.sample_rate
+        ready = gen()
     try:
         _speaking[0] = True  # konuşurken wait_for_wake kendi sesini overhear etmesin
-        for chunk in voice.synthesize(text, SynthesisConfig(length_scale=SPEECH_SPEED)):
+        for audio, rate in ready:
             if stopped is not None and stopped.is_set():
                 return
-            audio = np.frombuffer(chunk.audio_int16_bytes, dtype=np.int16)
-            sd.play(audio, chunk.sample_rate)
-            _play_levels(audio, chunk.sample_rate, stopped)
+            perf.first_audio()
+            sd.play(audio, rate)
+            _play_levels(audio, rate, stopped)
             sd.wait()
     finally:
         _speaking[0], _speaking[1] = False, time.monotonic()

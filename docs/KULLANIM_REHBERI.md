@@ -33,7 +33,11 @@ araç eklediğinde ilgili bölüme bir örnek cümle ekle.
 - **Dürüstlük:** Bir araç gerçekten başarıyla çalışmadıysa FRIDAY "yaptım" diyemez.
 - **Hız ayarları:** `FRIDAY_ROUTE=auto` her turda bütün araçları göndererek istem önbelleğini sabit tutar (büyük
   bağlamda önerilir), kurallar ve araçların önbelleği diske yazılıp açılışta ve uyanınca yüklenir
-  (`FRIDAY_PREFIX_SAVE=0` kapatır), `FRIDAY_DRAFT=...gguf` küçük bir taslak modelle üretimi hızlandırır.
+  (`FRIDAY_PREFIX_SAVE=0` kapatır), `FRIDAY_SPEC=ngram` ya da `FRIDAY_DRAFT=...gguf` spekülatif çözümlemeyi açar
+  (ölçerek). Her cevabın altındaki rozet süreyi gösterir; ayrıntılı darboğaz tablosu için `python perf.py`.
+- **Anında cevaplar:** "dolar kaç", "euro ne kadar", "hava nasıl", "İzmir'de hava nasıl", "akşam ezanı kaçta",
+  "iftar ne zaman" gibi kısa sorular modelsiz, önbellekten cevaplanır. Geçmiş, tahmin ya da hesap isteyen sorular
+  (ör. "dolar geçen ay kaçtı", "100 dolar kaç TL") modele gider.
 
 **FRIDAY'e not:** Bir işi yapamayacağını söylemeden önce `my_capabilities(topic='...')` ile ilgili bölüme bak. Onay
 isteyen bir işte onayı atlatmaya çalışma; kullanıcıya neyin onay beklediğini kısaca söyle.

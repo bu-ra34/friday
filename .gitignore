@@ -16,6 +16,7 @@ voices/
 people/
 backups/
 *.log
+logs/
 *.bak-*
 
 # Büyük ikili dosyalar / modeller / eğitim
