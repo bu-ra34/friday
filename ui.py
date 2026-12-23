@@ -17,6 +17,8 @@ Pencere http://127.0.0.1:<port>/?t=<jeton> adresiyle açılır (Edge uygulama mo
   GET  /api/hud/<system|net|today|news|weather|fx|invoices|status|commands>?t= ve GET/POST /api/hud/layout (hud.py)
   POST /api/feedback     {"user_text","reply","rating":1|-1,"comment"?}: 👍/👎 (feedback.py, `feedback` tablosu)
   GET  /api/update?t=    son sürüm bilgisi (updater.py); GET /api/update/apk?t= son sürümün APK'sı (PC GitHub'dan aktarır)
+  POST /api/update/plan | /apply {"confirm":true,"version"} | /undo {"confirm":true}: bilgisayarın tek tuş
+                         güncellemesi (selfupdate.py); yalnız 127.0.0.1'deki pencereden, uzak/telefon isteği 403
   POST /api/phone/hello  {"cid"}: telefon uygulaması (APK) çevrimiçi; POST /api/phone/result {"id","result"}: phone_cmd cevabı
   GET  /api/phone/poll?t=&cid= APK arka plan servisinin uzun yoklaması (≤25 sn bekler): {"cmds":[{id,action,arg}]}
   POST /api/phone/call {"event": start|heard|audio|end|error, ...}: telefon araması konuşma döngüsü (calls.py)
@@ -524,6 +526,36 @@ class _Handler(BaseHTTPRequestHandler):
             except OSError:
                 pass
 
+    def _owner_pc(self):
+        """İstek sahibin bilgisayarındaki pencereden mi: yerel adres, yerel Host, uzak (telefon/Tailscale) değil."""
+        host = (self.headers.get("Host") or "").lower()
+        return (not getattr(_req, "remote", False) and self.client_address[0] in ("127.0.0.1", "::1")
+                and host in (f"127.0.0.1:{_port}", f"localhost:{_port}"))
+
+    def _self_update(self, path, body):
+        """Tek tuş güncelleme (selfupdate.py). Yalnız bilgisayardaki pencereden; telefon ve model başlatamaz."""
+        if not self._owner_pc():
+            return self._json(403, {"ok": False, "error": "Güncelleme yalnız bilgisayardaki FRIDAY penceresinden yapılır."})
+        try:
+            req = json.loads(body.decode("utf-8")) if body else {}
+        except (ValueError, UnicodeDecodeError):
+            req = None
+        if not isinstance(req, dict):
+            return self._json(400, {"ok": False, "error": "Geçersiz istek."})
+        import selfupdate
+        if path.endswith("/plan"):
+            res = selfupdate.safe(selfupdate.plan)
+        elif req.get("confirm") is not True:  # arayüzdeki onay penceresinden geçmeden kurulmaz / geri alınmaz
+            return self._json(400, {"ok": False, "error": "Onay gerekli."})
+        elif path.endswith("/apply"):
+            ver = req.get("version")
+            if not isinstance(ver, str) or not 0 < len(ver) <= 20:
+                return self._json(400, {"ok": False, "error": "Sürüm belirtilmedi."})
+            res = selfupdate.safe(selfupdate.apply, expected=ver)
+        else:
+            res = selfupdate.safe(selfupdate.undo)
+        return self._json(200 if res.get("ok") else 409, res)
+
     def do_POST(self):
         host = (self.headers.get("Host") or "").lower()
         _req.remote = bool(remote_hosts()) and host in remote_hosts() and self._token_ok(
@@ -553,6 +585,8 @@ class _Handler(BaseHTTPRequestHandler):
             self._json(413, {"ok": False, "error": "İstek çok büyük."})
             return self._drain(n, wait=0.2, cap=1 << 20)
         body = self.rfile.read(n) if 0 < n <= limit else b""
+        if path in ("/api/update/plan", "/api/update/apply", "/api/update/undo"):
+            return self._self_update(path, body)
         if path == "/api/upload":
             try:
                 req = json.loads(body.decode("utf-8"))

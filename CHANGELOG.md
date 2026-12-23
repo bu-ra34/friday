@@ -1,5 +1,26 @@
 # Değişiklik Günlüğü
 
+## Yayınlanmamış
+
+### Tek tuş güncelleme (bilgisayar)
+- Yeni sürüm bildiriminde bilgisayarda da **Güncelle** düğmesi var (`selfupdate.py`): önce ne değişeceğini gösterir,
+  onaylayınca GitHub'daki sürümü indirir ve kurar; sonra FRIDAY yeniden açılır.
+- İndirilen paketin her dosyası GitHub'ın o sürüm için verdiği dosya özetiyle karşılaştırılır; tek uyumsuzlukta
+  hiçbir şeye dokunulmaz.
+- Kendi değiştirdiğin dosyalar korunur (yeni hâlleri yedek klasörüne konur); ayarlar, bellek, `.env`, modeller ve
+  depoda olmayan dosyalara dokunulmaz. Yalnız satır sonu farkı değişiklik sayılmaz.
+- Değişen her dosya önce `backups/guncelleme-<zaman>/` altına yedeklenir; yarıda kalırsa eski sürüm geri konur,
+  **Geri al** düğmesi son güncellemeyi internetsiz geri alır. Komut satırı: `python selfupdate.py` (önizleme),
+  `--uygula`, `--geri-al`.
+- Yalnız bilgisayardaki pencereden başlar: telefon/uzak istekler ve FRIDAY'in kendisi (model) güncelleme başlatamaz.
+- Açık ya da salt okunur dosya varsa güncelleme başlamadan söylenir. Yarıda bir dosya kilitlenirse kalanlar geri
+  konur ve mesaj gerçekte ne olduğunu söyler; geri alma kilitli dosyada durmaz, kalan dosyalar Geri al'a tekrar
+  basınca denenir.
+- Kurulduktan sonra FRIDAY yeniden açılana kadar bildirim "kuruldu, yeniden aç" ve Geri al gösterir (sayfa yenilense
+  de); ikinci kez güncellemek boş bir yedek oluşturmaz.
+- Windows'ta denendi (geçici klasörde 1.0 -> 1.1); bulunan üç hata düzeltildi, düzeltmelerin Windows'ta yeniden
+  denenmesi bekliyor.
+
 ## 1.1 (23 Aralık 2026)
 
 ### Windows'ta henüz denenmeyenler
