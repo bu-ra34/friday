@@ -1,6 +1,18 @@
 # Değişiklik Günlüğü
 
-## 1.1 (taslak, yayınlanmadı)
+## 1.1 (23 Aralık 2026)
+
+### Windows'ta henüz denenmeyenler
+Bu sürüm Linux'ta 987 + 88 testle ve GitHub'daki testlerle doğrulandı; aşağıdakiler gerçek Windows donanımında
+denenmedi. Sorun çıkarsa kapatma ayarı yanında:
+- Söz kesme gerçek mikrofon ve hoparlörle (kendi sesini duyup iki kez boş yere susarsa o oturumda kendini kapatır;
+  hep kapalı için `FRIDAY_BARGE_IN=0`).
+- Bas-konuş dikte tuşunun Windows'ta algılanması (`FRIDAY_DIKTE=0`).
+- Google Takvim toplantı uyarısı (`FRIDAY_HABER=0`).
+- llama-server'ın önbellek kaydetme/yükleme ve yeni bayrakları: desteklenmezse otomatik atılır, beyin eskisi gibi açılır.
+- Anında cevap kaynakları (döviz, hava, namaz vakti): ulaşılamazsa soru modele gider (`FRIDAY_QUICK=0`).
+- Varsayılan araç yönlendirmesi eskisi gibi (`sticky`). `python measure_prompt.py --live --speed` sabit listenin
+  (`FRIDAY_ROUTE=auto`) daha hızlı olduğunu gösterirse sonraki sürümde varsayılan olacak.
 
 ### Hız ve performans
 Yerel modelde cevabı en çok geciktiren şey, istemin değişen bir noktasından sonrasının (bütün sohbet geçmişi dahil)
