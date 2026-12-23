@@ -36,6 +36,11 @@ araç eklediğinde ilgili bölüme bir örnek cümle ekle.
   (`FRIDAY_PREFIX_SAVE=0` kapatır), `FRIDAY_SPEC=ngram` ya da `FRIDAY_DRAFT=...gguf` spekülatif çözümlemeyi açar
   (ölçerek). Her cevabın altındaki rozet süreyi gösterir; ayrıntılı darboğaz tablosu için `python perf.py`.
 
+- **Güncelleme:** yeni sürüm çıkınca sağ altta bildirim gelir. Bilgisayarda **Güncelle** önce değişecekleri gösterir,
+  onaylarsan kurar; kendi değiştirdiğin dosyalar, ayarlar ve bellek korunur, her şey yedeklenir, **Geri al** ile
+  dönülür. Telefonda **Güncelle** yeni APK'yı indirir. Güncellemeyi yalnız sahibi pencereden başlatır; FRIDAY sohbetten
+  kendini güncelleyemez.
+
 **FRIDAY'e not:** Bir işi yapamayacağını söylemeden önce `my_capabilities(topic='...')` ile ilgili bölüme bak. Onay
 isteyen bir işte onayı atlatmaya çalışma; kullanıcıya neyin onay beklediğini kısaca söyle.
 

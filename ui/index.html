@@ -1711,7 +1711,9 @@ html.hud-paused .hud-w *, html.hud-paused .hud-w { animation-play-state: paused 
   color: var(--text); font: 13px/1.45 var(--font); box-shadow: 0 8px 30px rgba(0, 0, 0, .45); }
 .upd-banner b { color: var(--accent); font-size: 14px; }
 .upd-banner .upd-notes { margin: 6px 0 8px; max-height: 120px; overflow: auto; white-space: pre-wrap; color: var(--muted); }
-.upd-banner .upd-help { margin: 0 0 8px; color: var(--muted); font-size: 12px; }
+.upd-banner .upd-help { margin: 0 0 8px; color: var(--muted); font-size: 12px; white-space: pre-wrap; }
+.upd-banner .upd-help.upd-err { color: var(--danger, #ff6b6b); }
+.upd-banner button:disabled { opacity: .5; cursor: default; }
 .upd-banner .upd-row { display: flex; gap: 8px; flex-wrap: wrap; }
 .upd-banner button { background: transparent; color: var(--accent); border: 1px solid var(--line-bright); border-radius: 8px;
   padding: 5px 12px; font: inherit; cursor: pointer; }
@@ -7876,7 +7878,9 @@ function updateShow(ev) {
     b.onclick = () => { try { Android.installUpdate(location.origin + '/api/update/apk?t=' + encodeURIComponent(TOKEN)); } catch (_) { toast('Güncelleme başlatılamadı.', 'error'); } };
     row.append(b);
   } else if (!Android) {
-    box.append(h('div', 'upd-help', 'Güncellemek için: sürüm sayfasından yeni paketi indirip FRIDAY klasörünün üzerine açın (ya da klasörde git pull), sonra FRIDAY\'i yeniden başlatın.'));
+    const b = h('button', 'primary', 'Güncelle');
+    b.onclick = () => pcUpdate(box, String(ev.version).replace(/^v/i, ''));
+    row.append(b);
   }
   if (ev.url) { const r = h('button', null, 'Sürüm sayfası'); r.onclick = () => window.open(ev.url, '_blank', 'noopener'); row.append(r); }
   const c = h('button', null, 'Kapat');
@@ -7884,6 +7888,50 @@ function updateShow(ev) {
   row.append(c);
   box.append(row);
   document.body.append(box);
+}
+// Bilgisayarın tek tuş güncellemesi (selfupdate.py): önizle -> onayla -> kur; sonuçta "Geri al".
+function updSay(box, text, kind) {
+  let m = box.querySelector('.upd-help');
+  if (!m) { m = h('div', 'upd-help'); box.insertBefore(m, box.querySelector('.upd-row')); }
+  m.textContent = text;
+  m.classList.toggle('upd-err', kind === 'error');
+}
+async function pcUpdate(box, version) {
+  const btns = box.querySelectorAll('button');
+  btns.forEach((x) => { x.disabled = true; });
+  updSay(box, 'Değişiklikler hesaplanıyor...');
+  const p = await postJSON('/api/update/plan', {});
+  btns.forEach((x) => { x.disabled = false; });
+  if (!p.ok) { updSay(box, p.error || 'Önizleme alınamadı.', 'error'); return; }
+  let msg = 'FRIDAY v' + p.current + ' -> v' + p.latest + '\n\n' + p.replace + ' dosya güncellenecek, ' + p.add + ' yeni dosya eklenecek'
+    + (p.remove ? ', ' + p.remove + ' eski dosya kaldırılacak' : '') + '.\n';
+  if (p.keep) msg += '\nKendi değiştirdiğin ' + p.keep + ' dosyaya dokunulmayacak (yeni hâlleri yedek klasörüne konur):\n  '
+    + (p.keep_files || []).slice(0, 8).join('\n  ') + (p.keep > 8 ? '\n  ...' : '') + '\n';
+  msg += '\nAyarların, belleğin ve modellerin değişmez. Değişen her dosya önce yedeklenir; "Geri al" ile eski hâline dönebilirsin.\n\nGüncellensin mi?';
+  if (!window.confirm(msg)) { updSay(box, 'Güncelleme iptal edildi.'); return; }
+  btns.forEach((x) => { x.disabled = true; });
+  updSay(box, 'İndiriliyor ve doğrulanıyor...');
+  const r = await postJSON('/api/update/apply', { confirm: true, version: p.latest || version });
+  btns.forEach((x) => { x.disabled = false; });
+  if (!r.ok) { updSay(box, r.error || 'Güncelleme yapılamadı.', 'error'); return; }
+  let done = 'v' + r.to + ' kuruldu: ' + r.replaced + ' dosya güncellendi, ' + r.added + ' eklendi.';
+  if (r.kept && r.kept.length) done += ' Değiştirdiğin ' + r.kept.length + ' dosya olduğu gibi kaldı.';
+  if (r.pip) done += ' Yeni paketler için bir kez çalıştır: ' + r.pip;
+  done += ' Değişikliklerin geçerli olması için FRIDAY\'i kapatıp yeniden aç.';
+  updSay(box, done);
+  const row = box.querySelector('.upd-row');
+  row.textContent = '';
+  const u = h('button', null, 'Geri al');
+  u.onclick = async () => {
+    if (!window.confirm('Son güncelleme geri alınsın mı? (Güncellemeden sonra kendin değiştirdiğin dosyalara dokunulmaz.)')) return;
+    const g = await postJSON('/api/update/undo', { confirm: true });
+    updSay(box, g.ok ? ('Geri alındı: v' + g.to + ' dosyaları yerine kondu (' + g.restored + ' dosya). FRIDAY\'i yeniden aç.')
+      : (g.error || 'Geri alınamadı.'), g.ok ? null : 'error');
+    if (g.ok) u.remove();
+  };
+  const c = h('button', null, 'Kapat');
+  c.onclick = () => box.remove();
+  row.append(u, c);
 }
 async function updateCheck() {
   try {
