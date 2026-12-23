@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 import address
+import endpoint
 import perf
 
 import numpy as np
@@ -18,6 +19,9 @@ RATE = 16000                 # whisper 16 kHz mono ister
 # "small" + HINT işlemcide ~2.5 sn. "large-v3-turbo" daha doğru ama işlemcide ~9 sn (indirildi, hazır).
 # Kodu değiştirmeden seçmek için: FRIDAY_WHISPER=large-v3-turbo (ortam değişkeni); varsayılan "small".
 WHISPER_MODEL = os.environ.get("FRIDAY_WHISPER", "small")
+# Yazıya dökmede işlemci iş parçacığı. 0: kütüphanenin varsayılanı (4). Bu bilgisayarda en hızlısını ölçmek için:
+# python measure_voice.py
+STT_THREADS = int(os.environ.get("FRIDAY_STT_THREADS", "0") or 0)
 # Whisper'a sık geçen kelimeleri önceden vermek bunları doğru yazmasını sağlar
 HINT = "Friday, Efendim, Buğra, Spotify, YouTube, Chrome, Ubuntu, WSL, terminal, Python, komut, şarkı, aç, kapat."
 # Belirsiz seste Whisper'ın uydurduğu bilinen kalıp cümleler (YouTube altyazılarından)
@@ -63,7 +67,9 @@ def is_overhear_noise(text: str) -> bool:
         return True
     return False
 VOICE_PATH = Path(__file__).parent / "voices" / "tr_TR-dfki-medium.onnx"
-SILENCE_SEC = 1.0            # konuşma bittikten sonra bu kadar sessizlikte kayıt durur
+SILENCE_SEC = 1.0            # konuşma bittikten sonra bu kadar sessizlikte kayıt durur (söz bitmiş görünüyorsa daha erken)
+# Söz bitince mikrofonu erken kapat, yazıya dökmeye mikrofon açıkken başla (endpoint.py). 0: eski davranış.
+FAST_END = os.environ.get("FRIDAY_FAST_END", "1") != "0"
 MAX_SEC = 30
 SPEECH_SPEED = 0.7           # piper length_scale: 1.0 normal, küçüldükçe daha hızlı konuşur
 WAIT_SEC = 8                 # bu sürede konuşma başlamazsa vazgeçilir
@@ -107,13 +113,13 @@ def _load_whisper():
             from faster_whisper import WhisperModel
             # Ekran kartı FRIDAY'in beynine ayrıldığı için işlemcide çalışır
             try:
-                _whisper = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
+                _whisper = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8", cpu_threads=STT_THREADS)
             except Exception as e:  # FRIDAY_WHISPER yanlış yazılmış / model indirilemedi: ilk "Friday"da çökmesin
                 if WHISPER_MODEL == "small":
                     raise
                 print(f"  (UYARI: FRIDAY_WHISPER={WHISPER_MODEL!r} yüklenemedi: {e}; 'small' modeli kullanılıyor)",
                       flush=True)
-                _whisper = WhisperModel("small", device="cpu", compute_type="int8")
+                _whisper = WhisperModel("small", device="cpu", compute_type="int8", cpu_threads=STT_THREADS)
     return _whisper
 
 
@@ -135,6 +141,10 @@ def warm_up(background=False):
     for name, loader in (("piper", _load_piper), ("whisper", _load_whisper)):
         try:
             loader()
+            if name == "piper":
+                _FIXED["Efendim?"] = _synth("Efendim?")
+            else:
+                endpoint.speech_at_end(np.zeros(RATE, np.int16), 1600)  # ilk sözde VAD yüklenmesini bekletme
         except Exception as e:
             print(f"  (ön yükleme atlandı — {name}: {type(e).__name__}: {e})", flush=True)
 
@@ -146,22 +156,51 @@ def _rms(block):
     return float(np.sqrt(np.mean(arr ** 2)))
 
 
+_own_level = None  # son konuşan kullanıcının ses seviyesi (RMS)
 _noise = None  # uyandırma modunda kalıcı ortam gürültüsü tahmini (sessiz anlarda yavaşça güncellenir)
 
 
-def record(wait_sec=WAIT_SEC, max_sec=MAX_SEC, adaptive=False, stop=None, meter=False):
+ECHO_BLOCKS = 3  # FRIDAY sustuktan sonraki 0,3 sn: hoparlörün kuyruğu (Bluetooth gecikmesi) söz sanılmasın
+
+
+def _ambient(blocks):
+    """Dinlemenin ilk blokları -> (gürültü, kullanıcı şimdiden konuşuyor mu). Hemen konuşmaya başlayanın sesi gürültü
+    sayılmaz: eskiden eşik sözün kendisinin 3 katına çıkıyor, ilk yarım saniye de atıldığından cümle duyulmuyordu."""
+    rms = [_rms(b) for b in blocks]
+    # Odadaki televizyon kullanıcı sayılmasın: onun bilinen seviyesine yakın olmalı (hiç duyulmadıysa belirgin yüksek)
+    if max(rms) < (max(300, _own_level * 0.35) if _own_level else 800):
+        return float(np.mean(rms)), False
+    if max(rms) > min(rms) * 6:  # sessizlikte başlayıp yükseldi
+        return (_noise if _noise is not None else min(rms)), True
+    if endpoint.speech_at_end(np.concatenate(blocks), len(blocks[0])):  # baştan sona ses: söz mü, ortam mı?
+        return (_noise if _noise is not None else 100.0), True
+    return float(np.mean(rms)), False
+
+
+def record(wait_sec=WAIT_SEC, max_sec=MAX_SEC, adaptive=False, stop=None, meter=False, ahead=None, clock=None):
     """Konuşma başlayana kadar bekler, susunca durur. int16 numpy dizisi döner (boşsa None).
     wait_sec=None: konuşma başlayana kadar sonsuza dek bekler. adaptive: gürültü her seferinde baştan ölçülmez
     (ölçüm anında konuşulursa eşik yükselip ses hiç duyulmuyordu), sessiz anlarda yavaşça güncellenir.
     stop(): True dönerse beklemeyi bırakır (tepsiden duraklatma). meter: mikrofon seviyesi arayüze gider (sadece
-    gerçekten dinlerken; "Friday" beklerken sürekli olay üretmesin)."""
-    global _noise
+    gerçekten dinlerken; "Friday" beklerken sürekli olay üretmesin). ahead (endpoint.Ahead): sessizlik başlayınca
+    yazıya dökmeye mikrofon açıkken başlar ve sözün bittiğine o karar verir; konuşma sürerse yazım atılır.
+    clock (endpoint.Clock): sözün son duyulduğu an."""
+    global _noise, _own_level
     block = int(RATE * 0.1)  # 100 ms
     chunks, speaking, silent, waited = [], False, 0.0, 0.0
     preroll = []  # konuşma algılanmadan önceki son 0.5 sn, ilk hece kesilmesin
+    ear, run = (endpoint.Voice() if FAST_END else None), 0  # run: art arda kaç sesli blok
+    early, spoken = False, 0  # early: söz ilk yarım saniyede başladı; spoken: sesli blok sayısı
     with sd.InputStream(samplerate=RATE, channels=1, dtype="int16", blocksize=block) as stream:
         if adaptive and _noise is not None:
             noise = _noise
+        elif FAST_END:
+            echo = ECHO_BLOCKS if time.monotonic() - _speaking[1] < 0.5 else 0
+            preroll = [stream.read(block)[0][:, 0].copy() for _ in range(5)][echo:]
+            noise, speaking = _ambient(preroll)
+            early = speaking
+            if speaking:
+                chunks = list(preroll)
         else:
             noise = np.mean([_rms(stream.read(block)[0]) for _ in range(5)])  # ortam gürültüsü ölçümü
         threshold = max(noise * 3, 300)
@@ -174,13 +213,16 @@ def record(wait_sec=WAIT_SEC, max_sec=MAX_SEC, adaptive=False, stop=None, meter=
                 if meter:
                     UI_EMIT({"type": "level", "value": lv})
                 # HUD mikrofon göstergesi: ortam sesi de akar; listening=True iken (FRIDAY dinliyor) beyaz çizilir
-                UI_EMIT({"type": "mic_level", "level": lv, "listening": bool(meter)})
+                UI_EMIT({"type": "mic_level", "level": lv,
+                         "listening": bool(meter) and not (ahead is not None and ahead.f is not None)})
             if not speaking:
                 waited += 0.1
                 preroll = (preroll + [data])[-5:]
                 if loud:
                     speaking = True
                     chunks.extend(preroll)
+                    if clock:
+                        clock.spoke()
                 elif wait_sec is not None and waited > wait_sec:
                     return None
                 elif stop is not None and stop():
@@ -190,11 +232,48 @@ def record(wait_sec=WAIT_SEC, max_sec=MAX_SEC, adaptive=False, stop=None, meter=
                     _noise, threshold = noise, max(noise * 3, 300)
                 continue
             if stop is not None and stop():
+                if ahead is not None:
+                    ahead.cancel()
                 return None
             chunks.append(data)
-            silent = 0.0 if loud else silent + 0.1
-            if silent >= SILENCE_SEC or len(chunks) * 0.1 >= max_sec:
-                return np.concatenate(chunks)
+            if ear is not None:
+                was = ear.trusted
+                loud = ear.voiced(np.concatenate(chunks[-int(endpoint.VAD_TAIL * 10):]), rms, threshold, block)
+                # Tek blokluk tık/öksürük söze dönüldü sayılmaz; ama o blok sırasında kayıt da bitirilmez
+                run = run + 1 if loud else 0
+                spoken += int(loud)
+                need = endpoint.RESUME_BLOCKS if was and silent > 0 else 1
+            else:
+                run, need = int(loud), 1
+            if run >= need:
+                silent = 0.0
+                if clock:
+                    clock.spoke()
+                if ahead is not None:
+                    ahead.resumed()
+            else:
+                silent += 0.1
+            if len(chunks) * 0.1 >= max_sec:
+                if ahead is not None and run:
+                    ahead.resumed()  # söz sürerken süre doldu: yarım yazım kullanılmasın
+                break
+            if run:
+                continue
+            if early and spoken < 2 and silent >= 0.3:  # söz değil, yankı ya da tık: beklemeye dön
+                speaking = early = False
+                chunks, silent, ear = [], 0.0, endpoint.Voice()
+                continue
+            if ahead is not None:
+                if ahead.step(lambda: np.concatenate(chunks), round(silent, 1)):
+                    break
+            elif silent >= SILENCE_SEC:
+                break
+    if ear is not None and ear.trusted and not (adaptive and ahead is not None and ahead.f is None):
+        _own_level = endpoint.level_of(ear.levels)  # uyandırmada yalnız "Friday" denen söz sayılır, TV değil
+    if adaptive and ear is not None and not ear.trusted and endpoint._vad:
+        # Duyulan şey konuşma değildi (müzik, fan): ortam sayılsın, yoksa eşik hiç yükselmez ve mikrofon hep 'dolu' kalır
+        _noise = min(500.0, max(noise, float(np.median([_rms(c) for c in chunks]))))
+    return np.concatenate(chunks)
 
 
 # "Friday" (Türkçe ağızla "fraydey") — tiny Whisper'ın yazabileceği biçimler
@@ -613,44 +692,66 @@ def wait_for_wake():
     global last_speaker
     last_speaker = None
     load_tiny()
+
+    def full(audio, heard):
+        """Ses sahibin/tanıtılan birinin mi, öyleyse komut ne (doğru modelle)? Arka planda da çalışır."""
+        pid, score = _verify(audio)
+        if score is not None and pid is None:  # TV, video ya da tanımadığı biri "Friday" dedi
+            return pid, score, None, reject_hint(score, wake=True), 0
+        said, command = address.check(heard) if ADDRESS_CHECK and FAST_END else (None, "")
+        if said and (quick := endpoint.instant(command)):
+            return pid, score, "Friday, " + quick, None, 0  # "Friday, saat kaç?": kısa ve kesin, asıl modeli bekleme
+        # Komut aynı cümledeyse daha doğru olan small modelle yeniden yaz
+        t_stt = time.monotonic()
+        return pid, score, _transcribe(_load_whisper(), audio, HINT, beam=5), None, (time.monotonic() - t_stt) * 1000
+
     while True:
         if PAUSED.is_set() or _held[0]:  # tepsiden "duraklat": mikrofon hiç açılmaz; arayüz turu: bekler
             time.sleep(0.5)
             continue
         gen = _held[1]
+        ahead = endpoint.Ahead(full, quick=lambda a: _transcribe(_tiny, a, "Friday"), wanted=lambda h: bool(WAKE.search(h)))
+        clock = endpoint.Clock()
         try:
-            audio = record(wait_sec=None, max_sec=10, adaptive=True, stop=lambda: PAUSED.is_set() or _held[0] > 0)
+            audio = record(wait_sec=None, max_sec=10, adaptive=True, stop=lambda: PAUSED.is_set() or _held[0] > 0,
+                           ahead=ahead if FAST_END else None, clock=clock)
         except (sd.PortAudioError, OSError) as e:
+            ahead.cancel()
             print(f"  (mikrofon kullanılamıyor: {type(e).__name__}: {e})", flush=True)
             time.sleep(2.0)
             continue
         if audio is None or len(audio) < RATE * 0.3 or _held[1] != gen:  # kayıt sürerken arayüz turu başladı
+            ahead.cancel()
             continue
-        heard = _transcribe(_tiny, audio, "Friday")
-        m = WAKE.search(heard)
-        if not m:
+        heard, got = ahead.result(audio)
+        if got is None:
             if heard and len(heard) < 60:  # neden uyanmadığı kayıtta görülsün
                 print(f"  (duydum: {heard})", flush=True)
             _overhear(audio, heard)  # uyandırma yok: sahibin kendine söyledikleri olabilir, duyup sakla (açıksa)
             continue
-        pid, score = _verify(audio)
-        if score is not None and pid is None:  # TV, video ya da tanımadığı biri "Friday" dedi
-            print(reject_hint(score, wake=True), flush=True)
+        pid, score, full_text, reject, stt_ms = got
+        last_speaker = pid
+        if reject:
+            print(reject, flush=True)
             continue
         if score is not None:  # kabul edilenlerin de skoru kayıtta görünsün: eşik gerçek kullanıma göre ayarlanacak
             print(f"  (ses tanındı — benzerlik {score:.2f}, kişi: {pid})", flush=True)
-        # Komut aynı cümledeyse daha doğru olan small modelle yeniden yaz
-        t_stt = time.monotonic()
-        full = _transcribe(_load_whisper(), audio, HINT, beam=5)
-        perf.pre("stt_ms", (time.monotonic() - t_stt) * 1000)
         # Karar doğru modelin yazdığına göre: tiny ekleri düşürür ("Friday'e" -> "Friday"). Ad onda yoksa tiny'ninkine.
-        said, command = address.check(full) if ADDRESS_CHECK else (None, "")
-        if only_mentioned(heard if said is None else full):
+        said, command = address.check(full_text) if ADDRESS_CHECK else (None, "")
+        if only_mentioned(heard if said is None else full_text):
             continue
+        _heard_timing(stt_ms, clock)
         if said:
             return command
-        m2 = WAKE.search(full)
-        return (full[m2.end():] if m2 else "").strip(" ,.!?")
+        m2 = WAKE.search(full_text)
+        return (full_text[m2.end():] if m2 else "").strip(" ,.!?")
+
+
+def _heard_timing(stt_ms, clock):
+    """Tur profiline: yazıya dökmenin kendisi ve kullanıcının beklediği süre (son sözden yazının hazır olmasına)."""
+    perf.pre("stt_ms", stt_ms)
+    if clock.ms() is not None:
+        perf.pre("hear_ms", clock.ms())
 
 
 _listen_stop = threading.Event()
@@ -670,25 +771,43 @@ def listen(verify=False, preroll=True):
     pre = take_preroll()  # kayıttan ÖNCE al: uzun cümlede bayatlamasın (her durumda alınır ki sonrakine kalmasın)
     if not preroll:
         pre = None  # onay dinlemesi: FRIDAY'in kendi soru cümlesi cevaba karışmasın
+
+    def full(audio, heard):
+        if pre is not None:  # FRIDAY'in sözünü keserken söylenenler: ilk kelimeler kaybolmasın
+            audio = np.concatenate([pre.astype(audio.dtype), audio])
+        pid = None
+        if verify:
+            pid, score = _verify(audio)
+            if score is not None and pid is None:
+                return "", reject_hint(score), 0, None
+        if pre is None and (quick := endpoint.instant(heard)):
+            return quick, None, 0, pid
+        t_stt = time.monotonic()
+        segments, _ = _load_whisper().transcribe(audio.astype(np.float32) / 32768, language="tr", vad_filter=True,
+                                                 initial_prompt=HINT, condition_on_previous_text=False)
+        text = " ".join(s.text.strip() for s in segments).strip()
+        return text, None, (time.monotonic() - t_stt) * 1000, pid
+
+    def on_closed(closed):  # yazıya dökülürken arayüz "dinliyorum" demesin; konuşma sürerse geri döner
+        UI_EMIT({"type": "state", "state": "thinking" if closed else "listening"})
+
+    ahead = endpoint.Ahead(full, quick=(lambda a: _transcribe(_tiny, a, None)) if _tiny is not None else None,
+                           on_closed=on_closed)
+    clock = endpoint.Clock()
     try:
-        audio = record(meter=True, stop=_listen_stop.is_set)
+        audio = record(meter=True, stop=_listen_stop.is_set, ahead=ahead if FAST_END else None, clock=clock)
     except (sd.PortAudioError, OSError) as e:
+        ahead.cancel()
         print(f"  (mikrofon kullanılamıyor: {type(e).__name__}: {e})", flush=True)
         return ""
     if audio is None or len(audio) == 0 or _listen_stop.is_set():
+        ahead.cancel()
         return ""  # kullanıcı konuşmadı: ön ses tek başına mesaj sayılmaz (çoğu FRIDAY'in kendi sesi)
-    if pre is not None:  # FRIDAY'in sözünü keserken söylenenler: ilk kelimeler kaybolmasın
-        audio = np.concatenate([pre.astype(audio.dtype), audio])
-    if verify:
-        pid, score = _verify(audio)
-        if score is not None and pid is None:
-            print(reject_hint(score), flush=True)
-            return ""
-    t_stt = time.monotonic()
-    segments, _ = _load_whisper().transcribe(audio.astype(np.float32) / 32768, language="tr", vad_filter=True,
-                                             initial_prompt=HINT, condition_on_previous_text=False)
-    text = " ".join(s.text.strip() for s in segments).strip()
-    perf.pre("stt_ms", (time.monotonic() - t_stt) * 1000)
+    text, reject, stt_ms, last_speaker = ahead.result(audio)[1]
+    if reject:
+        print(reject, flush=True)
+        return ""
+    _heard_timing(stt_ms, clock)
     if pre is not None:
         text = strip_own_words(text)
     low = _tr_lower(text)
@@ -970,6 +1089,7 @@ class Speaker:
 _SYNTH_LOCK = threading.Lock()   # piper tek modeli iki iş parçacığından aynı anda çalıştırmasın
 _PRESYNTH = {}                   # metin -> hazır ses parçaları [(ses, örnekleme hızı)] (sıradaki cümle)
 _PRESYNTH_MAX = 6
+_FIXED = {}                      # her seslenişte aynen söylenen kısa sözler ("Efendim?"): açılışta bir kez üretilir
 
 
 def _synth(text):
@@ -1003,7 +1123,7 @@ def speak(text, stopped=None):
     text = _speakable(text)
     if not text:
         return
-    ready = _PRESYNTH.pop(text, None)
+    ready = _PRESYNTH.pop(text, None) or _FIXED.get(text)
     if ready is None:
         from piper.config import SynthesisConfig
         voice = _load_piper()

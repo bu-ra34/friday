@@ -141,6 +141,9 @@ Yazı kutusunun üstündeki düğme her isteğin nereye gideceğini seçer. FRID
 - **Yalnız seslenince cevap:** adı geçen her söze atlamaz; "Friday, ışığı kapat" ona söylenmiştir, "Friday'i
   güncelledim" ya da "Friday çok yavaş çalışıyor" ondan söz eder, susar. Emin olamazsa da susar; o zaman adından sonra
   emir ya da soru söyleyin ("Friday, saat kaç?"). Eskisi gibi her duyduğunda uyansın isterseniz `FRIDAY_ADDRESS=0`.
+- **Söz bitince hızlı cevap:** cümleniz bitmiş görünüyorsa mikrofon beklemeden kapanır, yarım görünüyorsa sizi bekler;
+  o arada devam ederseniz söz baştan sona birlikte anlaşılır. Kısa komutları ("saat kaç", "sesi kıs") yanlış anlarsa
+  `FRIDAY_FAST_WORDS=0`, eski dinleme için `FRIDAY_FAST_END=0`. Ölçmek için `python measure_voice.py`.
 - **Kendiliğinden haber:** yaklaşan Google Takvim toplantısı (10 dk önce), dolan bellek/disk, azalan pil kısa bir cümleyle
   söylenir; gece 23:00-08:00 arası yalnız ekrana yazılır, odak/toplantı modunda yalnız toplantı uyarısı gelir.
 - **Kişilik:** sakin, sıcak, kısa ve ara sıra esprili. Değiştirmek için FRIDAY klasörüne `kisilik.md` yazın

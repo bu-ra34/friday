@@ -109,6 +109,7 @@ class TestVoiceUsesIt(unittest.TestCase):
                 mock.patch.object(voice, "_overhear", lambda *a: None), \
                 mock.patch.object(voice, "_verify", lambda a: ("owner", None)), \
                 mock.patch.object(voice, "ADDRESS_CHECK", check), \
+                mock.patch.object(voice.endpoint, "FAST_WORDS", False), \
                 mock.patch.object(voice, "_transcribe", lambda *a, **k: texts.pop(0)), contextlib.redirect_stdout(out):
             return voice.wait_for_wake(), len(texts), out.getvalue()
 

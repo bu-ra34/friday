@@ -65,7 +65,7 @@ _IMPERATIVE = _set(
     "guncelle bekle gel git don birak basla bitir iptal devam vazgec sec tikla bagla baglan paylas yazdir say konus "
     "acikla kontrol temizle tara coz planla ogren unut not duzenle yanit cevapla kal buyut kucult yukselt alcalt "
     "kisalt uzat karistir atla sustur incele karsilastir tamamla onayla reddet dene hesapla arastir oner fulle sondur siradaki "
-    "sonraki")
+    "sonraki uyandir bildir hallet")
 # Bunlar cümlenin ortasında da emirdir ("listemi aç karışık modda"); "al", "yaz", "geç" gibi çok anlamlılar değil
 _IMPERATIVE_ANY = _set("ac kapat cal soyle goster gonder hatirlat ayarla kaydet baslat durdur anlat calistir kilitle "
                        "duzelt cevir ozetle hesapla listele sustur kes oner fulle")
