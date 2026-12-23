@@ -40,6 +40,23 @@ araç eklediğinde ilgili bölüme bir örnek cümle ekle.
 isteyen bir işte onayı atlatmaya çalışma; kullanıcıya neyin onay beklediğini kısaca söyle.
 
 <!-- bölüm: core -->
+## İstek nereye gitsin: FRIDAY ya da Claude
+
+Yazı kutusunun üstündeki düğme her isteğin nereye gideceğini seçer. FRIDAY her açılışta kendi yerel modeliyle başlar.
+- **FRIDAY'e gitsin:** bu bilgisayardaki yerel model cevaplar, konuşma bilgisayardan çıkmaz.
+- **Claude'a gitsin:** isteği, bu bilgisayara sizin kurduğunuz ve kendi hesabınızla giriş yaptığınız Claude Code cevaplar.
+  Varsayılan kapalıdır; ilk seçişte ne gönderildiğini anlatıp sorar ve yalnız bilgisayardan açılır. FRIDAY şifre,
+  anahtar ya da Claude girişi istemez, yalnız `claude` programını başlatır. Kullanım kendi Claude sınırınızdan düşer;
+  bu yüzden bağlantı kişisel kullanım içindir, başkalarına kendi hesabınız üzerinden hizmet vermek için değildir.
+- İki beyin aynı yetkidedir: Claude da bütün araçları, hafızayı, becerileri, kişiliği ve sohbetin tamamını görür; cevap
+  özeni ona da uygulanır. Onay kuralları ortaktır (riskli komut, internetten okunan içerik, `FRIDAY_AUTO_RUN`).
+- Claude seçiliyken sohbet, hafıza ve okunan içerik (mail, dosya, ekran...) Anthropic'e gider. Bir şey bilgisayarda
+  kalsın istiyorsanız onu yeni bir sohbette FRIDAY'e sorun; aynı sohbette Claude'a geçince önceki mesajlar da gider.
+- Claude seçiliyken de yerel modelde kalanlar: görüntü tanıma, arka plan araştırması, kod otopilotu, gün özetleri.
+- "Saat kaç", "müziği durdur" gibi anında cevaplar ve tanıştırılmış kişilerin istekleri her zaman yerelde kalır.
+- Kapatmak: Komut Merkezi > Cevap özeni > "Claude bağlantısını kapat". Program başka yerdeyse `FRIDAY_CLAUDE=tam yol`.
+- Sorun çıkarsa cevap yerine nedeni yazar: Claude Code yok, giriş yok (`claude auth login`), sınır doldu (sıfırlanma saatiyle).
+
 ## Temel: hafıza, terminal, Python, dosya, web
 
 - **Hafıza:** `remember` kalıcı bir bilgi kaydeder ("kahvemi şekersiz içerim, bunu unutma"). `who_what` bir kişi ya da
