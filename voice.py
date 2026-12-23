@@ -8,6 +8,7 @@ import threading
 import time
 from pathlib import Path
 
+import address
 import perf
 
 import numpy as np
@@ -591,9 +592,23 @@ def load_tiny():
         _tiny = WhisperModel("tiny", device="cpu", compute_type="int8", cpu_threads=4)
 
 
+# Adı geçince hemen cevap verme: önce söz bana mı söylendi, benden mi bahsediliyor diye bak (address.py, modelsiz).
+# FRIDAY_ADDRESS=0: eskisi gibi adını her duyduğunda uyanır.
+ADDRESS_CHECK = os.environ.get("FRIDAY_ADDRESS", "1") != "0"
+
+
+def only_mentioned(text):
+    """Sözde FRIDAY'in adı geçiyor ama ona söylenmemiş (ya da belirsiz) mi? Ad geçmiyorsa False."""
+    if not ADDRESS_CHECK or address.check(text)[0] is not False:
+        return False
+    print(f"  (adım geçti ama bana söylenmedi, susuyorum: {text})", flush=True)
+    return True
+
+
 def wait_for_wake():
     """'Friday' denene kadar dinler (tiny Whisper, ~0.4 sn/cümle). Aynı cümlede komut da varsa onu döndürür,
-    sadece 'Friday' dendiyse "" döner. Her kısa konuşma yazıya dökülür ama sadece uyandırma kelimesi işe yarar.
+    sadece 'Friday' dendiyse "" döner. Adı geçse de söz ona söylenmediyse (only_mentioned) susup dinlemeye devam eder.
+    Her kısa konuşma yazıya dökülür ama sadece uyandırma kelimesi işe yarar.
     Tanımadığı sesi (sahip ya da tanıtılan misafir değilse) yok sayar; konuşanı last_speaker'a yazar."""
     global last_speaker
     last_speaker = None
@@ -628,6 +643,12 @@ def wait_for_wake():
         t_stt = time.monotonic()
         full = _transcribe(_load_whisper(), audio, HINT, beam=5)
         perf.pre("stt_ms", (time.monotonic() - t_stt) * 1000)
+        # Karar doğru modelin yazdığına göre: tiny ekleri düşürür ("Friday'e" -> "Friday"). Ad onda yoksa tiny'ninkine.
+        said, command = address.check(full) if ADDRESS_CHECK else (None, "")
+        if only_mentioned(heard if said is None else full):
+            continue
+        if said:
+            return command
         m2 = WAKE.search(full)
         return (full[m2.end():] if m2 else "").strip(" ,.!?")
 

@@ -3186,6 +3186,8 @@ def main(argv=None):
                     user = ui_listen(wake_mode)
                     if barged_listen:
                         barged_listen = voice.barge_result(bool(user)) and False
+                    if user and voice.only_mentioned(user):  # yanındakine FRIDAY'den söz etti: cevap verme
+                        user = ""
                     follow = heard = bool(user) and voice_allowed(watcher)
                     if not follow:
                         continue

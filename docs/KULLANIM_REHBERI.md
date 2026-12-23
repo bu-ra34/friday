@@ -121,6 +121,9 @@ isteyen bir işte onayı atlatmaya çalışma; kullanıcıya neyin onay bekledi�
 
 - **Konuşma akışı (deneme, `FRIDAY_BARGE_IN=1` ile açılır):** FRIDAY konuşurken araya girebilirsiniz; susar ve hemen
   dinler. Kendi sesini duyup boş yere susarsa oturumda kendini kapatır. Kulaklıkla en iyi çalışır.
+- **Yalnız seslenince cevap:** adı geçen her söze atlamaz; "Friday, ışığı kapat" ona söylenmiştir, "Friday'i
+  güncelledim" ya da "Friday çok yavaş çalışıyor" ondan söz eder, susar. Emin olamazsa da susar; o zaman adından sonra
+  emir ya da soru söyleyin ("Friday, saat kaç?"). Eskisi gibi her duyduğunda uyansın isterseniz `FRIDAY_ADDRESS=0`.
 - **Kendiliğinden haber:** yaklaşan Google Takvim toplantısı (10 dk önce), dolan bellek/disk, azalan pil kısa bir cümleyle
   söylenir; gece 23:00-08:00 arası yalnız ekrana yazılır, odak/toplantı modunda yalnız toplantı uyarısı gelir.
 - **Kişilik:** sakin, sıcak, kısa ve ara sıra esprili. Değiştirmek için FRIDAY klasörüne `kisilik.md` yazın
