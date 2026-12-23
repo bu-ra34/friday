@@ -17,6 +17,8 @@ people/
 backups/
 *.log
 logs/
+kisilik.md
+modes.json
 *.bak-*
 
 # Büyük ikili dosyalar / modeller / eğitim

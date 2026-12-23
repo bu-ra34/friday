@@ -35,9 +35,6 @@ araç eklediğinde ilgili bölüme bir örnek cümle ekle.
   bağlamda önerilir), kurallar ve araçların önbelleği diske yazılıp açılışta ve uyanınca yüklenir
   (`FRIDAY_PREFIX_SAVE=0` kapatır), `FRIDAY_SPEC=ngram` ya da `FRIDAY_DRAFT=...gguf` spekülatif çözümlemeyi açar
   (ölçerek). Her cevabın altındaki rozet süreyi gösterir; ayrıntılı darboğaz tablosu için `python perf.py`.
-- **Anında cevaplar:** "dolar kaç", "euro ne kadar", "hava nasıl", "İzmir'de hava nasıl", "akşam ezanı kaçta",
-  "iftar ne zaman" gibi kısa sorular modelsiz, önbellekten cevaplanır. Geçmiş, tahmin ya da hesap isteyen sorular
-  (ör. "dolar geçen ay kaçtı", "100 dolar kaç TL") modele gider.
 
 **FRIDAY'e not:** Bir işi yapamayacağını söylemeden önce `my_capabilities(topic='...')` ile ilgili bölüme bak. Onay
 isteyen bir işte onayı atlatmaya çalışma; kullanıcıya neyin onay beklediğini kısaca söyle.
@@ -120,8 +117,17 @@ isteyen bir işte onayı atlatmaya çalışma; kullanıcıya neyin onay bekledi�
   inmekte olan ve yeni dosyalara dokunulmaz, "geri al" (`undo_organize`) eski hâline döndürür. Yalnız sahibe açık.
 
 <!-- bölüm: modes -->
-## Çalışma modları
+## Çalışma modları, konuşma akışı, kendiliğinden haber ve kişilik
 
+- **Konuşma akışı:** FRIDAY konuşurken araya girebilirsiniz; susar ve hemen dinler (ilk kelimeleriniz kaybolmaz).
+  Hoparlörden kendi sesini duyup boş yere susarsa oturumda söz kesmeyi kendisi kapatır (`FRIDAY_BARGE_IN=0` hep kapalı).
+- **Kendiliğinden haber:** yaklaşan Google Takvim toplantısı (10 dk önce), dolan bellek/disk, azalan pil kısa bir cümleyle
+  söylenir; gece 23:00-08:00 arası yalnız ekrana yazılır, odak/toplantı modunda yalnız toplantı uyarısı gelir.
+- **Kişilik:** sakin, sıcak, kısa ve ara sıra esprili. Değiştirmek için FRIDAY klasörüne `kisilik.md` yazın
+  (ör. "Daha resmi konuş, espri yapma."); `FRIDAY_ESPRI=0` espriyi kapatır.
+- **Anında cevaplar:** "dolar kaç", "euro ne kadar", "hava nasıl", "İzmir'de hava nasıl", "akşam ezanı kaçta",
+  "iftar ne zaman" gibi kısa sorular modelsiz, önbellekten cevaplanır. Geçmiş, tahmin ya da hesap isteyen sorular
+  (ör. "dolar geçen ay kaçtı", "100 dolar kaç TL") modele gider.
 - "kodlama modu", "odak modu 25 dakika", "oyun modu", "toplantı modu", "mola modu": `work_mode` uygulamaları açar,
   sesi ayarlar, Spotify'da müzik başlatır ya da durdurur, süre verilirse bitince hatırlatır. Kısa komutlar modele
   gitmeden anında çalışır. "Modu kapat" sesi modun öncesine döndürür.

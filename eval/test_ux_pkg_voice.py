@@ -40,8 +40,11 @@ class SummaryTest(unittest.TestCase):
         finally:
             voice.SPEAK_SUMMARY = old
 
-    def test_barge_in_default_off(self):
-        self.assertFalse(voice.BARGE_IN or os.environ.get("FRIDAY_BARGE_IN") == "1")
+    def test_barge_in_default_on_with_echo_guard(self):
+        # 1.1: söz kesme varsayılan açık; yankı çalınan sesle karşılaştırılır (BargeDetector), boş yere iki kez
+        # susarsa oturumda kendini kapatır (barge_result). FRIDAY_BARGE_IN=0 kapatır.
+        self.assertEqual(voice.BARGE_IN, os.environ.get("FRIDAY_BARGE_IN", "1") not in ("0", "false", "off"))
+        self.assertTrue(hasattr(voice, "BargeDetector") and hasattr(voice, "barge_result"))
 
 
 class LauncherTest(unittest.TestCase):

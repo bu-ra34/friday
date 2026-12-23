@@ -23,7 +23,7 @@ import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import automation
@@ -39,6 +39,7 @@ import codews
 import gmail
 import goals
 import ground
+import herald
 import history
 import idle
 import imagegen
@@ -49,6 +50,7 @@ import modes
 import organize
 import overhear
 import perf
+import persona
 import persons
 import quick
 import rag
@@ -1962,7 +1964,9 @@ def build_system(voice_mode=False, user_text=""):
         rows = DB.execute("SELECT text, source FROM facts").fetchall()
     facts = "\n".join(f'- {t}' + (f' (user\'s exact words: "{s[:200]}")' if s and s not in ORIGINS else "")
                       for t, s in rows) or "(henüz yok)"
-    system = SYSTEM.format(facts=facts, model=MODEL, coder_model=CODER_MODEL, source=Path(__file__).resolve(),
+    tone = persona.block().rstrip().replace("{", "{{").replace("}", "}}")  # kisilik.md'deki { } format'ı bozmasın
+    system = SYSTEM.replace("\nKnown facts about the user", tone + "\n\nKnown facts about the user", 1)
+    system = system.format(facts=facts, model=MODEL, coder_model=CODER_MODEL, source=Path(__file__).resolve(),
                            model_params=PARAMS.get(MODEL, "?"), coder_params=PARAMS.get(CODER_MODEL, "?"),
                            quant=QUANT.get(MODEL, "Q4"), runtime=RUNTIME[BACKEND],
                            )
@@ -2288,6 +2292,62 @@ def _find_app(name):
 
 def launch_app(app_id):
     subprocess.Popen(["explorer.exe", f"shell:AppsFolder\\{app_id}"])
+
+
+_HERALD_CACHE = {"ts": 0.0, "until": None, "items": []}
+
+
+def _herald_events(start, end):
+    """Google Takvim'de yaklaşan saatli etkinlikler (5 dk önbellek: her dakika ağa çıkılmaz). Giriş yoksa boş."""
+    if not gmail.TOKEN_FILE.exists():
+        return []
+    now = time.monotonic()
+    if now - _HERALD_CACHE["ts"] > 300 or _HERALD_CACHE["until"] is None or end > _HERALD_CACHE["until"]:
+        gmail.QUIET.on = True  # arka plan: giriş gerekirse tarayıcı açılmasın
+        until = start + timedelta(minutes=90)
+        items = gmail._api("GET", f"{gmail.CAL}/events", timeMin=start.astimezone().isoformat(),
+                           timeMax=until.astimezone().isoformat(), singleEvents="true", orderBy="startTime",
+                           maxResults=20).get("items", [])
+        out = []
+        for e in items:
+            if "dateTime" not in e.get("start", {}) or e.get("status") == "cancelled":
+                continue
+            d = gmail._when(e, "start")
+            out.append({"id": e.get("id"), "start": d.astimezone().replace(tzinfo=None) if d.tzinfo else d,
+                        "title": e.get("summary") or "", "location": e.get("location") or ""})
+        _HERALD_CACHE.update(ts=now, until=until, items=out)
+    return [e for e in _HERALD_CACHE["items"] if start <= e["start"] <= end]
+
+
+def _herald_system():
+    import psutil
+    mem = psutil.virtual_memory()
+    out = {"ram": mem.percent,
+           "disk_free_gb": psutil.disk_usage(os.environ.get("SystemDrive", "C:") + "\\" if os.name == "nt" else "/").free / 2**30}
+    if mem.percent >= 92:
+        try:
+            out["top"] = max((p.info["memory_info"].rss, p.info["name"]) for p in
+                             psutil.process_iter(["name", "memory_info"]) if p.info.get("memory_info"))[1]
+        except Exception:
+            pass
+    try:
+        b = psutil.sensors_battery()
+        if b is not None:
+            out["battery"], out["plugged"] = b.percent, b.power_plugged
+    except Exception:
+        pass
+    return out
+
+
+def start_herald(deliver):
+    """Kendiliğinden haber verme (herald.py): yaklaşan toplantı, dolan bellek/disk, azalan pil."""
+    herald.EVENTS = _herald_events
+    herald.SYSTEM = _herald_system
+    herald.DELIVER = deliver
+    herald.BUSY = lambda: bool(getattr(TURN_LOCK, "locked", lambda: False)()) or bool(
+        getattr(sys.modules.get("voice"), "_speaking", [False])[0])
+    herald.MODE = lambda: modes.STATE.get("active")
+    return herald.start()
 
 
 def start_dictation():
@@ -2959,6 +3019,8 @@ def main(argv=None):
     announce = lambda text: notify_user("FRIDAY", text, f"Efendim, {text}")  # noqa: E731
     reminders.start(lambda text: notify_user("FRIDAY hatırlatıyor", f"Hatırlatma: {text}",
                                              f"Efendim, hatırlatma: {text}"))
+    start_herald(lambda text, spoken: notify_user("FRIDAY", text, f"Efendim, {text[0].lower() + text[1:]}")
+                 if spoken else (print(f"\n🔔 {text}\n"), UI_EMIT({"type": "notice", "text": text})))
     import improve
     if improve.due():  # haftada bir, yeterince 👎 biriktiyse kendini arka planda inceler
         self_review()
@@ -3086,6 +3148,7 @@ def main(argv=None):
     print()
     typed = None  # FRIDAY konuşurken basılan tuş: Enter = hemen dinle, harf = yazmaya devam
     follow = False  # uyandırma modunda cevaptan sonra birkaç saniye "Friday" demeden devam edilebilir
+    barged_listen = False  # son dinleme söz kesmeden mi başladı (boş çıkarsa yankı sayılır)
     try:
         while True:
             heard = False  # sesli girdi mi: kimin söylediğine (sahip / tanıştırılmış biri) sadece seste bakılır
@@ -3093,6 +3156,8 @@ def main(argv=None):
                 if wake_mode and follow:
                     print("  (devam edebilirsin...)", flush=True)
                     user = ui_listen(wake_mode)
+                    if barged_listen:
+                        barged_listen = voice.barge_result(bool(user)) and False
                     follow = heard = bool(user) and voice_allowed(watcher)
                     if not follow:
                         continue
@@ -3128,6 +3193,8 @@ def main(argv=None):
                     continue
                 print("  (dinliyorum...)", flush=True)
                 user = ui_listen(wake_mode)
+                if barged_listen:
+                    barged_listen = voice.barge_result(bool(user)) and False
                 if not user:
                     print("  (bir şey duyamadım)")
                     continue
@@ -3146,6 +3213,11 @@ def main(argv=None):
                     typed = s.speaker.wait(interruptible=not wake_mode)
                     if typed:
                         print("(susturuldu)")
+                    if getattr(s.speaker, "barged", False):  # sözü kesildi: "Friday" ya da Enter beklemeden dinle
+                        s.speaker.barged = False
+                        print("(sözümü kestin, dinliyorum)", flush=True)
+                        follow, typed = wake_mode, (None if wake_mode else "\r")
+                        barged_listen = True
     finally:
         if watcher:
             watcher.stop()

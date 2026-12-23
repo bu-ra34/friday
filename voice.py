@@ -651,8 +651,12 @@ def listen(verify=False):
     except (sd.PortAudioError, OSError) as e:
         print(f"  (mikrofon kullanılamıyor: {type(e).__name__}: {e})", flush=True)
         return ""
-    if audio is None or len(audio) == 0 or _listen_stop.is_set():
+    pre = take_preroll()  # FRIDAY'in sözünü keserken söylenenler: ilk kelimeler kaybolmasın
+    empty = audio is None or len(audio) == 0
+    if _listen_stop.is_set() or (empty and pre is None):
         return ""
+    audio = pre.astype(np.int16) if empty else (np.concatenate([pre.astype(audio.dtype), audio]) if pre is not None
+                                                else audio)
     if verify:
         pid, score = _verify(audio)
         if score is not None and pid is None:
@@ -674,7 +678,9 @@ def _env_flag(name, default):
 
 
 # Ayarlar (ortam değişkeni ya da çalışma anında voice.BARGE_IN = True gibi):
-BARGE_IN = _env_flag("FRIDAY_BARGE_IN", False)   # varsayılan KAPALI: hoparlör yankısı yanlış susturabilir
+# Söz kesme: FRIDAY konuşurken sahibi konuşmaya başlarsa susar ve hemen dinler (ilk kelimeler kaybolmaz). Yankı,
+# çalınan sesin kendisiyle karşılaştırılarak ayıklanır (BargeDetector); boş yere iki kez susarsa oturumda kendini kapatır.
+BARGE_IN = _env_flag("FRIDAY_BARGE_IN", True)
 BARGE_FACTOR = float(os.environ.get("FRIDAY_BARGE_FACTOR", "3.0"))   # taban sesin kaç katı = araya girme
 BARGE_MIN_RMS = float(os.environ.get("FRIDAY_BARGE_MIN_RMS", "900"))  # int16 RMS alt sınırı
 BARGE_HOLD_SEC = float(os.environ.get("FRIDAY_BARGE_HOLD", "0.35"))   # bu kadar sürekli yüksek ses gerekir
@@ -711,6 +717,69 @@ def _speakable(text):
     text = re.sub(r"https?://\S+", "", text)
     text = re.sub(r"[*_#`>|]", "", text)
     return re.sub(r"\s+", " ", text).strip()
+
+
+PREROLL_BLOCKS = 30           # 1,5 sn (50 ms bloklar): araya girerken söylenen ilk kelimeler
+_BARGE_AUDIO = {"t": 0.0, "audio": None}
+_PLAYING = {"audio": None, "rate": 0, "t0": 0.0}   # o an çalınan parça (yankı tahmini için)
+_FALSE_BARGES = [0]
+
+
+def playing_rms(window=0.05):
+    """Şu an hoparlörden çalınan sesin seviyesi (çalmıyorsa 0)."""
+    a, rate = _PLAYING["audio"], _PLAYING["rate"]
+    if a is None or not rate:
+        return 0.0
+    i = int((time.monotonic() - _PLAYING["t0"]) * rate)
+    if i < 0 or i >= len(a):
+        return 0.0
+    return _rms(a[i:i + max(1, int(rate * window))])
+
+
+class BargeDetector:
+    """Araya girme kararı. İlk ~0,5 sn çalınan sesle mikrofon arasındaki oran (hoparlör->mikrofon yankı katsayısı)
+    öğrenilir; sonra mikrofon hem ortam tabanının hem de beklenen yankının belirgin üstündeyse ve bu BARGE_HOLD_SEC
+    sürerse araya girildi sayılır. Hoparlör sessizken (cümle arası) yalnız taban eşiği geçerlidir."""
+
+    def __init__(self, factor=None, min_rms=None, hold=None, echo_margin=2.5):
+        self.factor = BARGE_FACTOR if factor is None else factor
+        self.min_rms = BARGE_MIN_RMS if min_rms is None else min_rms
+        self.hold = BARGE_HOLD_SEC if hold is None else hold
+        self.margin = echo_margin
+        self.floor, self.ratios, self.learned, self.t, self.run = [], [], None, 0.0, 0.0
+
+    def feed(self, mic, play, dt):
+        self.t += dt
+        if self.t <= 0.5:  # öğrenme: ortam tabanı ve yankı katsayısı (bu sırada karar verilmez)
+            if play > 200:
+                self.ratios.append(mic / play)
+            else:
+                self.floor.append(mic)
+            return False
+        if self.learned is None:
+            self.learned = sorted(self.ratios)[len(self.ratios) // 2] if self.ratios else 0.5
+        base = max(self.floor or [1.0])
+        thr = max(base * self.factor, self.min_rms, self.learned * play * self.margin)
+        self.run = self.run + dt if mic > thr else 0.0
+        return self.run >= self.hold
+
+
+def take_preroll(max_age=3.0):
+    """Araya girerken kaydedilen ses (yeni ise) bir kez verilir."""
+    a, t = _BARGE_AUDIO["audio"], _BARGE_AUDIO["t"]
+    _BARGE_AUDIO.update(audio=None, t=0.0)
+    return a if a is not None and time.monotonic() - t <= max_age else None
+
+
+def barge_result(heard):
+    """Araya girmeden sonra bir şey duyuldu mu: iki kez boşsa (yankı/gürültü) söz kesme bu oturumda kapanır."""
+    global BARGE_IN
+    _FALSE_BARGES[0] = 0 if heard else _FALSE_BARGES[0] + 1
+    if _FALSE_BARGES[0] >= 2 and BARGE_IN:
+        BARGE_IN = False
+        print("  (söz kesme kapatıldı: hoparlör sesini konuşma sandı; kulaklıkla FRIDAY_BARGE_IN=1 deneyin)", flush=True)
+        return False
+    return True
 
 
 class Speaker:
@@ -789,16 +858,13 @@ class Speaker:
         self._mon.start()
 
     def _monitor(self):
-        """Konuşma sürerken mikrofonu dinler. Hoparlör yankısı yanlış tetiklemesin diye eşik, konuşmanın kendi
-        seviyesinden bağımsız: ortam + hoparlör tabanı ilk 0.5 sn'de ölçülür, sonra taban*BARGE_FACTOR üstü ses
-        BARGE_HOLD_SEC boyunca sürerse susturulur."""
+        """Konuşma sürerken mikrofonu dinler. Mikrofondaki ses, o an hoparlörden çalınanın yankısından belirgin
+        biçimde yüksekse ve BARGE_HOLD_SEC sürerse susturur; son ~1,5 sn'lik ses saklanır, listen() başına ekler."""
         block = int(RATE * 0.05)
+        det = BargeDetector()
+        ring = []
         try:
             with sd.InputStream(samplerate=RATE, channels=1, dtype="int16", blocksize=block) as stream:
-                base = [_rms(stream.read(block)[0]) for _ in range(10)]
-                ref = max(max(base), 1.0)
-                thr = max(ref * BARGE_FACTOR, BARGE_MIN_RMS)
-                run = 0.0
                 idle = 0.0
                 while True:
                     if not self.q.unfinished_tasks:
@@ -809,9 +875,11 @@ class Speaker:
                         idle = 0.0
                     if self.stopped.is_set() or self.disabled or not BARGE_IN:
                         return
-                    rms = _rms(stream.read(block)[0])
-                    run = run + block / RATE if rms > thr else 0.0
-                    if run >= BARGE_HOLD_SEC:
+                    data = stream.read(block)[0]
+                    ring.append(data[:, 0].copy() if data.ndim > 1 else data.copy())
+                    del ring[:-PREROLL_BLOCKS]
+                    if det.feed(_rms(data), playing_rms(), block / RATE):
+                        _BARGE_AUDIO.update(t=time.monotonic(), audio=np.concatenate(ring))
                         self.barged = True
                         self.stop()
                         return
@@ -907,10 +975,12 @@ def speak(text, stopped=None):
             if stopped is not None and stopped.is_set():
                 return
             perf.first_audio()
+            _PLAYING.update(audio=audio, rate=rate, t0=time.monotonic())
             sd.play(audio, rate)
             _play_levels(audio, rate, stopped)
             sd.wait()
     finally:
+        _PLAYING.update(audio=None, rate=0)
         _speaking[0], _speaking[1] = False, time.monotonic()
         if UI_EMIT is not _no_ui:
             UI_EMIT({"type": "level", "value": 0.0})

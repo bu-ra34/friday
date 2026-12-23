@@ -43,6 +43,27 @@ her turda baştan okunmasıdır. 1.1 bu "önek"i sabit tutmaya ve hiç kaybetmem
   okunması, diske yazma/yükleme, ilk token, üretim hızı ve yönlendirmeli/sabit araç listesinin 11 turluk maliyeti.
   `--offline` örnek sohbette listenin kaç turda değiştiğini modelsiz yazar.
 
+### Yeni özellikler (açık kaynak Jarvis/Ultron asistanlarından fikirler, kod alınmadı)
+- **Söz kesilebilen sohbet:** FRIDAY konuşurken araya girince susar ve "Friday" ya da Enter beklemeden hemen dinler;
+  araya girerken söylenen ilk kelimeler kaybolmaz (son 1,5 sn'lik ses kaydın başına eklenir). Hoparlörden gelen kendi
+  sesi, o an çalınan sesle karşılaştırılarak ayıklanır; boş yere iki kez susarsa o oturumda söz kesme kendini kapatır.
+  Artık varsayılan açık; `FRIDAY_BARGE_IN=0` kapatır.
+- **Kendiliğinden haber verme:** sorulmadan, kısa ve seyrek: Google Takvim'de 10 dakika içinde başlayacak toplantı,
+  %92'yi geçen bellek (en çok kullanan uygulamayla), 5 GB'ın altına inen disk, %15'in altındaki pil. Her olay bir kez,
+  sistem uyarıları saatte en çok bir kez, aralarında en az 5 dakika. Sessiz saatlerde (23:00-08:00) yalnız ekrana not
+  düşer; odak/toplantı modunda yalnız takvim. `FRIDAY_HABER=0` kapatır, `FRIDAY_HABER_DK`, `FRIDAY_SESSIZ` ayarlar.
+- **Kişilik:** sakin, sıcak, hızlı ve ölçülü esprili; sorunlarda soğukkanlı, belirsizlikte dürüst. Metin özgün, sistem
+  isteminde sabit (önbelleği bozmaz). `kisilik.md` ile değiştirilir, `FRIDAY_ESPRI=0|1|2` espri dozunu, `FRIDAY_KISILIK=0`
+  tamamını kapatır.
+- **Çalışma modları:** "kodlama modu", "odak modu 25 dakika", "oyun modu", "toplantı modu", "mola modu": uygulamaları
+  açar, sesi ayarlar, Spotify'ı başlatır/durdurur, süre bitince hatırlatır; "modu kapat" sesi geri getirir. `modes.json`
+  ile yeni modlar.
+- **Klasör düzenleme:** "İndirilenler'i düzenle": dosyaları türüne göre alt klasörlere toplar. Önce önizleme, sonra
+  onay; hiçbir şey silinmez, inmekte olan ve yeni dosyalara dokunulmaz, ev klasörü dışına çıkılmaz, geri alınabilir.
+- **Bas-konuş dikte:** Ctrl+Alt+Boşluk basılıyken konuş, bırakınca yazı açık uygulamaya yapışır (yerel Whisper, ek
+  paket yok). `FRIDAY_DIKTE=0` kapatır, `FRIDAY_DIKTE_TUS` tuşu değiştirir.
+- **Anında sistem durumu:** "bilgisayar nasıl", "RAM ne durumda", "disk dolu mu" modelsiz.
+
 ### Hata düzeltmeleri
 - **Yeni llama.cpp sürümlerinde beyin açılmıyordu (taslak model):** llama.cpp Nisan 2026'da `--draft-max/--draft-min`
   bayraklarını kaldırdı (#22397). FRIDAY artık sunucunun `--help` çıktısına bakıp bayrakları sürüme uyarlıyor
