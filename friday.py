@@ -6,6 +6,7 @@ import ast
 import codecs
 import contextlib
 import difflib
+import hashlib
 import html
 import json
 import os
@@ -22,13 +23,14 @@ import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import automation
 import bridge
 import calls
 import desktop
+import dictate
 import browser
 import channels
 import codeagent
@@ -37,14 +39,20 @@ import codews
 import gmail
 import goals
 import ground
+import herald
 import history
 import idle
 import imagegen
 import longmem
 import mcpclient
 import mind
+import modes
+import organize
 import overhear
+import perf
+import persona
 import persons
+import quick
 import rag
 import reminders
 import skills
@@ -180,6 +188,115 @@ def apply_code_mode(enabled: bool, persist: bool = False) -> dict:
     return {"code_mode": CODE_MODE}
 
 
+SLOT_DIR = LLAMA_DIR / "slots"
+PREFIX_SAVE = os.environ.get("FRIDAY_PREFIX_SAVE", "1") != "0"
+
+
+def spec_args(args):
+    """Spekülatif çözümleme (isteğe bağlı, cevap aynı kalır, yalnız üretim hızı değişir). Ölçmeden açmayın: CPU'da
+    tutan uzmanlarla (MoE) tahmin tutmazsa yavaşlatabilir.
+    - FRIDAY_SPEC=ngram: ek model gerektirmez, sohbette geçen kalıpları önerir (--spec-type ngram-mod).
+    - FRIDAY_SPEC=mtp: modelin kendi çoklu-token başlıkları (Qwen3.6 GGUF'unda varsa) (--spec-type draft-mtp).
+    - FRIDAY_DRAFT=küçük-taslak.gguf (models/ içinde ya da tam yol): aynı sözlükten küçük taslak model (-md).
+    Birden fazlası virgülle: FRIDAY_SPEC=ngram,mtp. FRIDAY_DRAFT_MAX: tur başına en fazla taslak token (16).
+    Görme modeli (--mmproj) yüklüyken taslak model eklenmez. Bayrakların sunucu sürümüne uyarlanması ve
+    desteklenmeyenlerin atılması compatible_args'ta (eski sürüm --draft-max, yenisi --spec-draft-n-max)."""
+    out, types = [], []
+    for want in re.split(r"[,\s]+", os.environ.get("FRIDAY_SPEC", "").strip().lower()):
+        t = {"ngram": "ngram-mod", "ngram-mod": "ngram-mod", "ngram-simple": "ngram-simple",
+             "mtp": "draft-mtp", "draft-mtp": "draft-mtp"}.get(want)
+        if t and t not in types:
+            types.append(t)
+    name = os.environ.get("FRIDAY_DRAFT", "").strip()
+    if name and "--mmproj" not in args:
+        path = Path(name) if Path(name).is_absolute() else MODELS_DIR / name
+        if path.is_file():
+            out += ["-md", str(path), "-ngld", "99", "--draft-max", os.environ.get("FRIDAY_DRAFT_MAX", "16"),
+                    "--draft-min", "1"]
+            types.append("draft-simple")
+    if types:
+        out += ["--spec-type", ",".join(types)]
+    return out
+
+
+draft_args = spec_args  # eski ad (testler, betikler)
+
+# Sürüme göre değişen ya da olmayabilen bayraklar: değer sayısı. Sunucu tanımıyorsa atılır, beyin yine açılır.
+OPTIONAL_FLAGS = {"--slot-save-path": 1, "-md": 1, "-ngld": 1, "--draft-max": 1, "--draft-min": 1,
+                  "--spec-draft-n-max": 1, "--spec-draft-n-min": 1, "--spec-type": 1,
+                  "--sleep-idle-seconds": 1, "--no-reasoning-preserve": 0, "-cram": 1, "--no-repack": 0,
+                  "--chat-template-kwargs": 1}
+RENAMED_FLAGS = {"--draft-max": "--spec-draft-n-max", "--draft-min": "--spec-draft-n-min"}  # llama.cpp #22397
+_HELP_CACHE = {}
+
+
+def server_help(exe):
+    """llama-server --help çıktısı (sürüm başına bir kez; okunamazsa ''). '' gelirse bayraklar olduğu gibi kalır."""
+    try:
+        key = (str(exe), Path(exe).stat().st_mtime)
+    except OSError:
+        return ""
+    if key not in _HELP_CACHE:
+        try:
+            r = subprocess.run([str(exe), "--help"], capture_output=True, text=True, encoding="utf-8",
+                               errors="replace", timeout=20, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            _HELP_CACHE[key] = (r.stdout or "") + (r.stderr or "")
+        except (OSError, subprocess.SubprocessError):
+            _HELP_CACHE[key] = ""
+    return _HELP_CACHE[key]
+
+
+def _has_flag(help_text, flag):
+    return re.search(r"(?:^|[\s,])" + re.escape(flag) + r"(?=[\s,=<\[]|$)", help_text, re.M) is not None
+
+
+def compatible_args(args, help_text):
+    """Argümanları bu llama-server sürümüne uyarlar: yeni adı olan bayrakları çevirir, tanınmayan isteğe bağlı
+    bayrakları değerleriyle atar, tanınmayan --spec-type türlerini çıkarır; yeni sürümde taslak model -md ile
+    tek başına çalışmadığı için draft-simple ekler. Dönüş: (yeni argümanlar, atılan bayraklar)."""
+    if not help_text.strip():
+        return list(args), []
+    out, dropped, i = [], [], 0
+    while i < len(args):
+        a = args[i]
+        n = OPTIONAL_FLAGS.get(a)
+        if n is None:
+            out.append(a)
+            i += 1
+            continue
+        vals = args[i + 1:i + 1 + n]
+        i += 1 + n
+        if not _has_flag(help_text, a) and _has_flag(help_text, RENAMED_FLAGS.get(a, "\0")):
+            a = RENAMED_FLAGS[a]
+        if not _has_flag(help_text, a):
+            dropped.append(a)
+            continue
+        if a == "--spec-type":
+            kinds = [k for k in vals[0].split(",") if re.search(r"(?<![\w-])" + re.escape(k) + r"(?![\w-])", help_text)]
+            if not kinds:
+                dropped.append(a)
+                continue
+            vals = [",".join(kinds)]
+        out += [a, *vals]
+    if "-md" in out and "--spec-type" not in out and _has_flag(help_text, "--spec-type"):
+        out += ["--spec-type", "draft-simple"]
+    return out, dropped
+
+
+class BrainError(ConnectionError):
+    """llama-server açılamadı. OSError türü: tur kodu beyne ulaşılamadı hatası gibi ele alır, iş parçacığı ölmez."""
+
+
+def auto_threads(profile_threads):
+    """llama.cpp için iş parçacığı: fiziksel çekirdek sayısını geçmesin (hiper iş parçacıkları üretimi yavaşlatır)."""
+    try:
+        import psutil
+        phys = psutil.cpu_count(logical=False)
+    except Exception:
+        phys = None
+    return max(1, min(int(profile_threads), int(phys))) if phys else int(profile_threads)
+
+
 def apply_perf_mode(mode: str, persist: bool = False, _respect_env: bool = False) -> dict:
     """Performans/bellek profilini ('hafif', 'dengeli', 'zirve') uygular ve llama-server argümanlarını günceller."""
     global PERF_MODE, LLAMA_MODEL_FILE, LLAMA_CTX, LLAMA_KV, LLAMA_ARGS, CTX
@@ -203,7 +320,7 @@ def apply_perf_mode(mode: str, persist: bool = False, _respect_env: bool = False
         if model_file is None:
             model_file = MODELS_DIR / prof["ggufs"][0]
     ctx = int(os.environ["FRIDAY_CTX"]) if (_respect_env and os.environ.get("FRIDAY_CTX")) else prof["ctx"]
-    threads = int(os.environ["FRIDAY_THREADS"]) if (_respect_env and os.environ.get("FRIDAY_THREADS")) else prof["threads"]
+    threads = int(os.environ["FRIDAY_THREADS"]) if (_respect_env and os.environ.get("FRIDAY_THREADS")) else auto_threads(prof["threads"])
     sleep_idle = int(os.environ["FRIDAY_SLEEP_IDLE"]) if (_respect_env and os.environ.get("FRIDAY_SLEEP_IDLE")) else prof["sleep_idle"]
     kv = os.environ.get("FRIDAY_KV", "q4_0")
     model_name_low = model_file.name.lower()
@@ -227,6 +344,9 @@ def apply_perf_mode(mode: str, persist: bool = False, _respect_env: bool = False
         args += ["--sleep-idle-seconds", str(sleep_idle)]
     if MMPROJ_FILE and Path(MMPROJ_FILE).exists() and "35b" in model_name_low:
         args += ["--mmproj", str(MMPROJ_FILE)]
+    if PREFIX_SAVE:  # kurallar + araçların önbelleği diske yazılır; açılış ve uyanma yeniden okumaz (prime_cache)
+        args += ["--slot-save-path", str(SLOT_DIR)]
+    args += spec_args(args)
     PERF_MODE = m
     LLAMA_MODEL_FILE = model_file
     LLAMA_CTX = ctx
@@ -308,7 +428,9 @@ def _ollama_has_model(name: str, ttl: float = 30.0) -> bool:
         _OLLAMA_CACHE["ts"] = now
     return name in _OLLAMA_CACHE["models"] or any(m.startswith(name + ":") for m in _OLLAMA_CACHE["models"])
 MODEL = os.environ.get("FRIDAY_MODEL", "Qwen3.6-35B-A3B-Uncensored" if BACKEND == "llamacpp" else "qwen3:8b")
-AUTO_RUN = True  # True: terminal komutları ve Python kodu onay sormadan çalışır. False: her seferinde sorar.
+# False (varsayılan): terminal komutu ve Python kodu her seferinde onay ister ("bir daha sorma" listesindeki zararsız
+# türler hariç). FRIDAY_AUTO_RUN=1: riskli olmayanlar sormadan çalışır; RISKY ve güvenilmez içerik sonrası yine sorar.
+AUTO_RUN = os.environ.get("FRIDAY_AUTO_RUN", "0") == "1"
 CODER_MODEL = MODEL if BACKEND == "llamacpp" else "qwen2.5-coder:7b"  # llamacpp: yerel 128k düşünme; ollama: qwen2.5-coder
 PARAMS = {"qwen3:8b": "8.2", "qwen2.5:7b": "7.6", "qwen2.5-coder:7b": "7.6",
           "Qwen3.6-35B-A3B": "35 (MoE, her token için ~3)",
@@ -410,6 +532,9 @@ ABOUT YOURSELF (answer from this when asked who/what you are):
   Measured speed: answers start in under a second; do not call yourself slow.
 - For code advice you can consult {coder_model} ({coder_params}B params, deep thinking).
 - Your source code is {source}; your memory is an SQLite database next to it.
+- You have far more tools than the ones shown in a given turn (only the relevant ones are sent each turn).
+  When asked what you can do, what your features are, or whether you can do something, ALWAYS call
+  `my_capabilities` first and answer from its result. Never say you did not know your own abilities.
 
 STYLE:
 - Be short and direct, like a capable human assistant. No emojis. No long bullet lists unless asked.
@@ -543,6 +668,9 @@ def _no_ui(event):
 
 # Arayüz (ui.py) olay kancası: main() arayüzü açınca ui.emit ile değiştirir; arayüzsüz ve testlerde hiçbir şey yapmaz
 UI_EMIT = _no_ui
+perf.EMIT = lambda ev: globals()["UI_EMIT"](ev)  # tur profili arayüze "perf" olayı yollar (hız rozeti)
+import atexit  # noqa: E402
+atexit.register(perf.flush)  # son turun profili (seslendirme süresiyle) kapanışta yazılır
 FIRST_TOKEN = threading.Event()  # turn.py: cevabın ilk parçası ya da ilk araç olayı geldi (erken onay notunu iptal eder)
 ACK_AFTER = 1.5  # sn
 UI_THREAD = threading.local()  # .active: arayüzden gelen turları işleyen iş parçacığı (konsoldan soru soramaz)
@@ -592,15 +720,24 @@ def confirm_allow_clear(kind=None):
     _write_prefs({"confirm_allow": [] if kind is None else [k for k in confirm_allowlist() if k != kind]})
 
 
+_CONFIRM_LOCK = threading.RLock()  # paralel okuma araçlarından aynı anda iki onay sorusu açılmasın
+
+
 def confirm(kind, text):
+    """Onay sorusu (_confirm); aynı anda tek soru."""
+    with _CONFIRM_LOCK:
+        return _confirm(kind, text)
+
+
+def _confirm(kind, text):
     """Komut çalışsın mı? AUTO_RUN açıkken sormadan evet; iki durumda yine de sahibe sorulur: komut riskliyse (RISKY)
     ya da son turlarda güvenilmez içerik okunduysa (TAINT). Sorulamayan yerde (arka plan işi, arayüz turu) bu iki
     durumda komut çalışmaz. Kalıcı "bir daha sorma" listesindeki zararsız türler (remember_allowed) sorulmaz."""
     risky, tainted = bool(RISKY.search(text)), getattr(TAINT, "on", False)
     if not risky and remember_allowed(kind) and kind in confirm_allowlist():
         return True
-    if getattr(BG, "quiet", False):  # arka plan işi: kimseye soramaz, riskli ya da içerik sonrası komut reddedilir
-        return not risky and not tainted
+    if getattr(BG, "quiet", False):  # arka plan işi kimseye soramaz: yalnız AUTO_RUN açıksa ve zararsızsa çalışır
+        return AUTO_RUN and not risky and not tainted
     print(f"\n--- FRIDAY {kind} çalıştırıyor ---\n{text}\n---")
     if AUTO_RUN and not risky and not tainted:
         return True
@@ -632,6 +769,12 @@ def confirm(kind, text):
 
 
 def confirm_always(kind, text, why="Onay gerekiyor"):
+    """Her zaman gerçek insan onayı (_confirm_always); aynı anda tek soru."""
+    with _CONFIRM_LOCK:
+        return _confirm_always(kind, text, why)
+
+
+def _confirm_always(kind, text, why="Onay gerekiyor"):
     """Fatura resmîleştirme / harici MCP araçları için AUTO_RUN açıkken bile gerçek insan onayı ister."""
     if getattr(BG, "quiet", False):
         return False
@@ -692,7 +835,10 @@ def _run(args, timeout, stdin=None):
             if live:
                 pump()
         except BaseException:  # zaman aşımı ya da Ctrl+C: komut ve açtığı süreçler arkada çalışmaya devam etmesin
-            subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True)
+            try:
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True, timeout=15)
+            except (OSError, subprocess.SubprocessError):
+                p.kill()
             raise
         out.seek(0)
         return out.read().decode("utf-8", "replace"), p.returncode
@@ -1183,8 +1329,35 @@ def register_module(mod):
     toolroute.register_module(mod)
 
 
-for _m in (desktop, workspace, history, longmem, reminders, spotify, gmail, worldmodel, goals, docs, codews, imagegen, browser, bridge, calls, mcpclient, rag, workflows, efatura, skills, automation, channels, mind):
+for _m in (desktop, workspace, history, longmem, reminders, spotify, gmail, worldmodel, goals, docs, codews, imagegen, browser, bridge, calls, mcpclient, rag, workflows, efatura, skills, automation, channels, mind, modes, organize):
     register_module(_m)
+organize.CONFIRM = lambda kind, text: confirm_always(kind, text, "Dosya taşıma")  # AUTO_RUN'da da hep sorulur
+
+
+def _mode_open_app(name):
+    app = _find_app(name)
+    if not app:
+        return f"{name} bulunamadı"
+    launch_app(app[1])
+    return f"{app[0]} açıldı"
+
+
+def _mode_pause_music():
+    if not spotify.TOKEN_FILE.exists():
+        raise RuntimeError("Spotify bağlı değil")
+    spotify._api("PUT", "/me/player/pause")
+    return "durdu"
+
+
+modes.ACTIONS.update(
+    open_app=_mode_open_app,
+    open_url=lambda url: (__import__("webbrowser").open(url), url)[1],
+    get_volume=lambda: __import__("hud")._volume(),
+    set_volume=lambda level: desktop.set_volume(level),
+    play_music=lambda q: spotify.spotify_play(q, "playlist"),
+    pause_music=_mode_pause_music,
+    remind=lambda mins, text: reminders.set_reminder(mins, text),
+)
 codews.CONFIRM = lambda kind, text: confirm(kind, text)
 browser.CONFIRM = lambda kind, text: confirm(kind, text)
 mcpclient.CONFIRM = lambda kind, text: confirm_always(kind, text, "MCP eklenti izni")
@@ -1261,7 +1434,10 @@ def stop_brain():
     for line in out.splitlines():
         pid, _, cmd = line.partition("|")
         if pid.strip().isdigit() and (not cmd or LLAMA_MODEL_FILE.name in cmd or str(LLAMA_DIR).lower() in cmd.lower()):  # boş: yönetici süreci, okunamıyor
-            subprocess.run(["taskkill", "/F", "/PID", pid.strip()], capture_output=True)
+            try:
+                subprocess.run(["taskkill", "/F", "/PID", pid.strip()], capture_output=True, timeout=15)
+            except subprocess.SubprocessError:
+                pass
     for _ in range(20):
         if not port_busy():
             return True
@@ -1281,6 +1457,8 @@ def start_brain():
             print("(Eski beyin kapatılamadı, yönetici olarak açılmış; eski ayarlarla devam ediliyor.)", flush=True)
             return
     LLAMA_DIR.mkdir(parents=True, exist_ok=True)
+    if PREFIX_SAVE:
+        SLOT_DIR.mkdir(parents=True, exist_ok=True)
     server_exe = LLAMA_DIR / "llama-server.exe"
     if not server_exe.is_file():
         msg = f"Beyin çalıştırılabilir dosyası bulunamadı: {server_exe}. Kurulum için setup_friday.ps1 çalıştırın."
@@ -1300,12 +1478,25 @@ def start_brain():
         print("Beyin zaten yükleniyor, bekliyorum...", flush=True)
     else:
         print("Beyin (llama-server) başlatılıyor...", flush=True)
-        with open(LLAMA_DIR / "server.log", "w", encoding="utf-8") as logf:
-            proc = subprocess.Popen([str(server_exe), *LLAMA_ARGS], stdout=logf,
-                                    stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NO_WINDOW)
+        run_args, dropped = compatible_args(LLAMA_ARGS, server_help(server_exe))
+        SERVER_INFO.update(dropped=dropped, args=run_args)
+        if dropped:
+            print(f"(Bu llama-server sürümü şu ayarları tanımıyor, onlarsız açılıyor: {', '.join(dropped)})", flush=True)
+        proc = _launch_server(server_exe, run_args)
         ARGS_FILE.write_text(args, encoding="utf-8")
+    retried = False
     for _ in range(300):
         if proc is not None and proc.poll() is not None:
+            tail = _server_log_tail()
+            # bilinmeyen/kaldırılmış bayrak: isteğe bağlı ayarlar olmadan bir kez daha dene (eski/yeni sürüm farkı)
+            if not retried and BAD_ARG.search(tail):
+                retried = True
+                bare = _without_optional(SERVER_INFO.get("args") or LLAMA_ARGS)
+                SERVER_INFO.update(dropped=sorted({*SERVER_INFO.get("dropped", []),
+                                                   *(a for a in LLAMA_ARGS if a in OPTIONAL_FLAGS)}), args=bare)
+                print("(llama-server bir ayarı kabul etmedi, isteğe bağlı ayarlar olmadan yeniden açılıyor)", flush=True)
+                proc = _launch_server(server_exe, bare)
+                continue
             break
         if llama_up():
             rp = ram_percent()
@@ -1319,7 +1510,44 @@ def start_brain():
             _LAST_BRAIN_USE[0] = time.monotonic()
             return
         time.sleep(1)
-    sys.exit(f"llama-server açılmadı, ayrıntılar: {LLAMA_DIR / 'server.log'}")
+    tail = _server_log_tail()
+    msg = f"llama-server açılmadı, ayrıntılar: {LLAMA_DIR / 'server.log'}" + (f" ({tail.strip().splitlines()[-1][:200]})"
+                                                                             if tail.strip() else "")
+    UI_EMIT({"type": "notice", "text": msg})
+    raise BrainError(msg)
+
+
+SERVER_INFO = {"dropped": [], "args": None}  # son açılışta atılan bayraklar ve kullanılan argümanlar (doctor/profil)
+BAD_ARG = re.compile(r"invalid argument|unknown argument|error while handling argument|has been removed|"
+                     r"unrecognized (?:option|argument)", re.I)
+
+
+def _launch_server(server_exe, run_args):
+    with open(LLAMA_DIR / "server.log", "w", encoding="utf-8") as logf:
+        return subprocess.Popen([str(server_exe), *run_args], stdout=logf, stderr=subprocess.STDOUT,
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+
+def _server_log_tail(limit=4000):
+    try:
+        with open(LLAMA_DIR / "server.log", "rb") as fh:
+            fh.seek(0, 2)
+            fh.seek(max(0, fh.tell() - limit))
+            return fh.read().decode("utf-8", "replace")
+    except OSError:
+        return ""
+
+
+def _without_optional(args):
+    out, i = [], 0
+    while i < len(args):
+        n = OPTIONAL_FLAGS.get(args[i])
+        if n is None:
+            out.append(args[i])
+            i += 1
+        else:
+            i += 1 + n
+    return out
 
 
 def to_openai(messages):
@@ -1416,18 +1644,84 @@ def watch_ram_guard(interval=15):
             pass
 
 
+PRIME = {"source": None, "seconds": None, "file": None}  # son ısınma: "restore" (diskten) | "prime" (baştan) | None
+
+
+def prefix_file(system, specs):
+    """Önek önbellek dosyasının adı: model, sunucu ayarları, kurallar ve araçlar değişince ad da değişir."""
+    key = json.dumps([LLAMA_MODEL_FILE.name, LLAMA_ARGS, system, specs], ensure_ascii=False, sort_keys=True)
+    return f"prefix-{hashlib.sha256(key.encode('utf-8')).hexdigest()[:16]}.bin"
+
+
+def _slot_action(action, filename, timeout=180):
+    """llama-server'ın sohbet yuvasını dosyaya yazar (save) ya da dosyadan yükler (restore). Başarılıysa True."""
+    req = urllib.request.Request(f"{LLAMA_URL}/slots/{CHAT_SLOT}?action={action}",
+                                 json.dumps({"filename": filename}).encode(), {"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.status == 200
+
+
+def _prefix_ok():
+    """Önek diske yazılabilir mi: görme modeli (--mmproj) yüklüyken llama-server yuva kaydını reddeder (501)."""
+    return PREFIX_SAVE and BACKEND == "llamacpp" and "--mmproj" not in (LLAMA_ARGS or [])
+
+
+def restore_prefix(system, specs=None):
+    """Diskteki önek önbelleğini sohbet yuvasına yükler (birkaç sn); yoksa ya da olmazsa False."""
+    if not _prefix_ok():
+        return False
+    name = prefix_file(system, route_specs("", [], TOOL_SPECS) if specs is None else specs)
+    if not (SLOT_DIR / name).is_file():
+        return False
+    t = time.monotonic()
+    try:
+        ok = _slot_action("restore", name)
+    except Exception:
+        ok = False
+    if ok:
+        PRIME.update(source="restore", seconds=round(time.monotonic() - t, 2), file=name)
+    return ok
+
+
 def prime_cache(system):
     """Kurallar + araç tanımları (~7k token) ilk mesajda ~30 sn okunuyordu: açılışta arka planda okutulur,
-    sunucu bu öneki önbellekte tutar ve ilk gerçek mesaj sadece yeni kısmı işler."""
+    sunucu bu öneki önbellekte tutar ve ilk gerçek mesaj sadece yeni kısmı işler. Önek diske de yazılır
+    (--slot-save-path): sonraki açılışta ve beyin uyuyup uyandığında baştan okumak yerine dosyadan yüklenir."""
     rp = ram_percent()
     if rp is not None and rp >= 93:
         return
+    specs = route_specs("", [], TOOL_SPECS)
+    restored = restore_prefix(system, specs)
     body = {"messages": [{"role": "system", "content": system}, {"role": "user", "content": "."}],
-            "tools": route_specs("", [], TOOL_SPECS), "max_tokens": 1, "chat_template_kwargs": {"enable_thinking": False},
+            "tools": specs, "max_tokens": 1, "chat_template_kwargs": {"enable_thinking": False},
             "id_slot": CHAT_SLOT}
+    t = time.monotonic()
     try:
         urllib.request.urlopen(urllib.request.Request(LLAMA_URL + "/v1/chat/completions", json.dumps(body).encode(),
                                                       {"Content-Type": "application/json"}), timeout=300).close()
+    except Exception:
+        return
+    took = round(time.monotonic() - t, 2)
+    if restored:
+        # yüklemeden sonra da tek token ısıtma: eski sürüm yüklenen öneki kullanmasa bile ilk mesaj yavaşlamaz
+        name = PRIME.get("file")
+        if took > 5 and name:  # yükleme işe yaramadı (sunucu sürümü kullanmıyor): dosyayı bırakma, yeniden yazma
+            (SLOT_DIR / name).unlink(missing_ok=True)
+            PRIME.update(source="prime", seconds=took, file=None)
+        else:
+            PRIME["seconds"] = round((PRIME.get("seconds") or 0) + took, 2)
+        return
+    PRIME.update(source="prime", seconds=took, file=None)
+    if not _prefix_ok():
+        return
+    name = prefix_file(system, specs)
+    try:
+        SLOT_DIR.mkdir(parents=True, exist_ok=True)
+        if _slot_action("save", name):
+            PRIME["file"] = name
+            for old in SLOT_DIR.glob("prefix-*.bin"):  # eski kurallar/araçlarla yazılmış önekler yer kaplamasın
+                if old.name != name:
+                    old.unlink(missing_ok=True)
     except Exception:
         pass
 
@@ -1469,13 +1763,16 @@ def brain_wake_record(seconds):
 def chat_llama(messages, tools=None, think=None, on_text=None, slot=SIDE_SLOT, on_think=None):
     """llama-server'ın /v1/chat/completions ucuna sorar, cevabı Ollama biçiminde döndürür."""
     if not llama_up():
-        est = brain_wake_estimate()
-        UI_EMIT({"type": "notice", "text": f"Beyin uyandırılıyor, yaklaşık {est} sn bekleyin…",
-                 "wake_seconds": est})
+        wake_s = brain_wake_estimate()
+        UI_EMIT({"type": "notice", "text": f"Beyin uyandırılıyor, yaklaşık {wake_s} sn bekleyin…",
+                 "wake_seconds": wake_s})
         with _BRAIN_LOCK:
             if not llama_up():
                 t_wake = time.monotonic()
                 start_brain()
+                # uyanınca kurallar + araçlar dosyadan yüklenir; yoksa bu istek baştan okur (eskisi gibi)
+                if slot == CHAT_SLOT and messages and messages[0].get("role") == "system":
+                    restore_prefix(messages[0]["content"])
                 brain_wake_record(time.monotonic() - t_wake)
     _LAST_BRAIN_USE[0] = time.monotonic()
     body = {"messages": to_openai(messages), "stream": on_text is not None, "id_slot": slot,
@@ -1687,7 +1984,9 @@ def build_system(voice_mode=False, user_text=""):
         rows = DB.execute("SELECT text, source FROM facts").fetchall()
     facts = "\n".join(f'- {t}' + (f' (user\'s exact words: "{s[:200]}")' if s and s not in ORIGINS else "")
                       for t, s in rows) or "(henüz yok)"
-    system = SYSTEM.format(facts=facts, model=MODEL, coder_model=CODER_MODEL, source=Path(__file__).resolve(),
+    tone = persona.block().rstrip().replace("{", "{{").replace("}", "}}")  # kisilik.md'deki { } format'ı bozmasın
+    system = SYSTEM.replace("\nKnown facts about the user", tone + "\n\nKnown facts about the user", 1)
+    system = system.format(facts=facts, model=MODEL, coder_model=CODER_MODEL, source=Path(__file__).resolve(),
                            model_params=PARAMS.get(MODEL, "?"), coder_params=PARAMS.get(CODER_MODEL, "?"),
                            quant=QUANT.get(MODEL, "Q4"), runtime=RUNTIME[BACKEND],
                            )
@@ -1817,10 +2116,146 @@ if CTX <= 8192:
     TOOL_SPECS[:] = [s for s in TOOL_SPECS if s["function"]["name"] in LITE_TOOLS]
 
 
+# --- Öz bilgi: "ne yapabiliyorsun" sorusunun cevabı ---------------------------------------------------------------
+# Her turda araçların sadece bir kısmı gönderildiği (toolroute) için model kendi yeteneklerinin çoğunu görmez.
+# my_capabilities bütün kayıtlı araçları bölüm bölüm, README öne çıkanlarını ve becerileri tek seferde döndürür.
+CAP_LABELS = {
+    "core": "Temel (hafıza, terminal, Python, dosya, web)", "music": "Müzik ve ses (Spotify, medya)",
+    "mail": "E-posta", "calendar": "Takvim", "reminder": "Hatırlatma ve alarm",
+    "vision": "Görme (kamera, ekran, görsel)", "desktop": "Masaüstü kontrolü", "files": "Dosyalar ve belge arama",
+    "clipboard": "Pano", "history": "Geçmiş ve rutinler", "goals": "Hedefler", "tasks": "Arka plan işleri",
+    "people": "Kişiler (yüz/ses tanıma)", "code": "Kodlama", "docs": "Belge üretimi", "image": "Görsel üretimi",
+    "browser": "Tarayıcı otomasyonu", "phone": "Telefon (arama, SMS, WhatsApp, Instagram)",
+    "mcp": "MCP eklentileri (ERP/Cari)", "rag": "Bilgi bankası (RAG)", "workflow": "Kurumsal iş akışları ve fatura",
+    "efatura": "e-Fatura", "skills": "Beceriler ve çalışma alanları", "automation": "Otomasyon (klasör izleme, döküm)",
+    "channels": "Telegram ve brifing", "mind": "Özerk düşünme (iç ses)", "modes": "Çalışma modları",
+    "other": "Diğer",
+}
+
+
+def _readme_highlights():
+    try:
+        text = (Path(__file__).resolve().parent / "README.md").read_text(encoding="utf-8")
+    except OSError:
+        return []
+    m = re.search(r"^## Öne Çıkanlar\s*$(.*?)^(?:---|## )", text, re.M | re.S)
+    out = []
+    for line in (m.group(1) if m else "").splitlines():
+        if line.startswith("- "):
+            line = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", line[2:]).replace("**", "").replace("`", "")
+            out.append("- " + line.strip())
+    return out
+
+
+GUIDE_FILE = Path(__file__).resolve().parent / "docs" / "KULLANIM_REHBERI.md"
+
+
+def guide_sections():
+    """docs/KULLANIM_REHBERI.md -> {bölüm adı: metin}. Bölümler '<!-- bölüm: ad -->' ile ayrılır (ad = CAP_LABELS anahtarı
+    ya da 'genel'). Dosya yoksa boş sözlük: rehber olmadan da my_capabilities çalışır."""
+    try:
+        text = GUIDE_FILE.read_text(encoding="utf-8")
+    except OSError:
+        return {}
+    parts = re.split(r"^<!--\s*bölüm:\s*([\w-]+)\s*-->\s*$", text, flags=re.M)
+    out = {}
+    for key, body in zip(parts[1::2], parts[2::2]):
+        body = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", body).replace("**", "").replace("`", "").strip()
+        out[key] = body
+    return out
+
+
+def my_capabilities(topic: str = "") -> str:
+    """Bütün yetenekler: araçlar (bölüm bölüm), öne çıkan özellikler, beceriler. topic verilirse süzer ve ayrıntı verir."""
+    specs, seen = [], set()
+    for sp in (*ALL_TOOL_SPECS, *TOOL_SPECS):
+        n = sp["function"]["name"]
+        if n not in seen and n != "my_capabilities":
+            seen.add(n)
+            specs.append(sp)
+    want = toolroute.fold(topic).strip()
+    hit_secs = set()
+    width = 220 if want else 90  # genel bakışta kısa açıklama: liste kırpılmadan bağlama sığsın
+    groups = {}
+    for sp in specs:
+        fn = sp["function"]
+        n = fn["name"]
+        sec = "core" if n in toolroute.CORE else (toolroute.sections_of_tool(n) or ["other"])[0]
+        desc = " ".join(str(fn.get("description") or "").split())
+        for g in toolroute.GUIDES.values():  # bölüm talimatı (attach_guides) açıklamanın başına eklenmiş olabilir
+            g = " ".join(str(g).split()) + " | "
+            if desc.startswith(g):
+                desc = desc[len(g):]
+        desc = re.split(r"(?<=\.)\s", desc, 1)[0]
+        label = CAP_LABELS.get(sec, sec)
+        if want and want not in toolroute.fold(f"{label} {n} {desc}"):
+            continue
+        hit_secs.add(sec)
+        groups.setdefault(label, []).append((n, desc if len(desc) <= width else desc[:width - 1] + "…"))
+    guide = guide_sections()
+    extra = []
+    if want:  # rehber: eşleşen araçların bölümleri + metninde konu geçen bölümler (ör. 'seviye', 'onay')
+        head_hit = [k for k in guide if k in hit_secs or want in toolroute.fold(f"{CAP_LABELS.get(k, k)} "
+                                                                                 f"{guide[k].splitlines()[0]}")]
+        keys = head_hit or [k for k in guide if want in toolroute.fold(guide[k])][:3]
+        if keys:
+            extra.append("KULLANIM REHBERİ (docs/KULLANIM_REHBERI.md):\n\n" + "\n\n".join(guide[k] for k in keys))
+    if not groups and not extra:
+        return f"'{topic}' ile eşleşen yetenek bulunamadı. Konu vermeden tekrar çağır."
+    if not want and guide.get("genel"):
+        extra.append(guide["genel"] + "\n\nBir bölümün örnekli kullanım rehberi için: my_capabilities(topic='telefon'), "
+                     "topic='fatura', topic='seviye', topic='onay' gibi.")
+    if not want:
+        hl = [h.split(":")[0] if len(h) > 140 else h for h in _readme_highlights()]
+        if hl:
+            extra.append("ÖNE ÇIKAN ÖZELLİKLER:\n" + "\n".join(hl))
+        try:
+            sk = [f"- {d.get('title') or d.get('slug')}" for d in skills.list_skills_data()]
+        except Exception:
+            sk = []
+        if sk:
+            extra.append("BECERİLER (skills/):\n" + "\n".join(sk))
+    head = (f"KAYITLI ARAÇLAR ({sum(len(v) for v in groups.values())} adet; her turda yalnızca konuyla ilgili olanlar "
+            f"gönderilir, hepsi kullanılabilir. Ayrıntı için my_capabilities(topic='...')):")
+    limit = 6000 if CTX <= 8192 else 16000
+
+    def render(with_desc):
+        body = [f"{label}:\n" + ("\n".join(f"  - {n}: {d}" for n, d in items) if with_desc
+                                 else "  " + ", ".join(n for n, _ in items)) for label, items in groups.items()]
+        return "\n\n".join([head, *body, *extra] if groups else extra)
+    out = render(True)
+    if len(out) > limit:  # ortadan kırpmak yerine açıklamaları at: bütün araç adları görünsün
+        out = render(False)
+    return clip(out, limit)
+
+
+MY_CAP_SPEC = {"type": "function", "function": {"name": "my_capabilities",
+    "description": "Kendi yeteneklerinin tam listesi (bütün araçlar, özellikler, beceriler). Kullanıcı 'ne "
+                   "yapabiliyorsun', 'özelliklerin neler', 'şunu yapabilir misin' derse ÖNCE bunu çağır ve sadece "
+                   "sonuca göre cevap ver. topic: isteğe bağlı süzgeç (ör. 'telefon', 'fatura')",
+    "parameters": {"type": "object", "properties": {"topic": {"type": "string"}}}}}
+TOOLS["my_capabilities"] = my_capabilities
+TOOL_SPECS.append(MY_CAP_SPEC)
+ALL_TOOL_SPECS.append(MY_CAP_SPEC)
+toolroute.CORE.add("my_capabilities")
+
+
+def route_mode():
+    """'static' (her turda bütün araçlar, sabit önek) ya da 'routed' (toolroute'un seçtiği araçlar).
+    FRIDAY_ROUTE: 0 / off / all / static -> static; auto -> llama.cpp ve 32K+ bağlamda static, yoksa routed;
+    sticky / turn (varsayılan sticky) -> routed."""
+    mode = toolroute.MODE
+    if mode in ("0", "off", "all", "static"):
+        return "static"
+    if mode == "auto":
+        return "static" if BACKEND == "llamacpp" and CTX >= 32768 else "routed"
+    return "routed"
+
+
 def route_specs(user, messages, specs):
     """Bu tur gönderilecek araçlar: çekirdek + mesaja/önceki turlara uyan bölümler (toolroute). FRIDAY_ROUTE=0: hepsi."""
-    if toolroute.MODE in ("0", "off", "all"):
-        return toolroute.select(user, messages, specs)[0]
+    if route_mode() == "static":  # sabit önek: her turda bütün araçlar; istem önbelleği turdan tura bozulmaz
+        return toolroute.select(user, messages, specs, mode="0")[0]
     code_names = set(toolroute.SECTIONS.get("code", ()))
     code_on = bool(CODE_MODE) or bool(getattr(codews, "STATE", None) and codews.STATE.get("root"))
     if not code_on and code_names:
@@ -1879,6 +2314,91 @@ def launch_app(app_id):
     subprocess.Popen(["explorer.exe", f"shell:AppsFolder\\{app_id}"])
 
 
+_HERALD_CACHE = {"ts": 0.0, "until": None, "items": []}
+
+
+def _herald_events(start, end):
+    """Google Takvim'de yaklaşan saatli etkinlikler (5 dk önbellek: her dakika ağa çıkılmaz). Giriş yoksa boş."""
+    if not gmail.TOKEN_FILE.exists():
+        return []
+    now = time.monotonic()
+    if now < _HERALD_CACHE.get("retry", 0):
+        return [e for e in _HERALD_CACHE["items"] if start <= e["start"] <= end]  # son hata sonrası bekleme
+    if now - _HERALD_CACHE["ts"] > 300 or _HERALD_CACHE["until"] is None or end > _HERALD_CACHE["until"]:
+        gmail.QUIET.on = True  # arka plan: giriş gerekirse tarayıcı açılmasın
+        until = start + timedelta(minutes=90)
+        try:
+            items = gmail._api("GET", f"{gmail.CAL}/events", timeMin=start.astimezone().isoformat(),
+                               timeMax=until.astimezone().isoformat(), singleEvents="true", orderBy="startTime",
+                               maxResults=20).get("items", [])
+        except Exception:  # ağ/giriş hatası: her dakika yeniden denenmesin, 10 dk bekle
+            _HERALD_CACHE["retry"] = now + 600
+            raise
+        out = []
+        for e in items:
+            if "dateTime" not in e.get("start", {}) or e.get("status") == "cancelled":
+                continue
+            d = gmail._when(e, "start")
+            out.append({"id": e.get("id"), "start": d.astimezone().replace(tzinfo=None) if d.tzinfo else d,
+                        "title": e.get("summary") or "", "location": e.get("location") or ""})
+        _HERALD_CACHE.update(ts=now, until=until, items=out)
+    return [e for e in _HERALD_CACHE["items"] if start <= e["start"] <= end]
+
+
+def _herald_system():
+    import psutil
+    mem = psutil.virtual_memory()
+    out = {"ram": mem.percent,
+           "disk_free_gb": psutil.disk_usage(os.environ.get("SystemDrive", "C:") + "\\" if os.name == "nt" else "/").free / 2**30}
+    if mem.percent >= 92:
+        try:
+            out["top"] = max((p.info["memory_info"].rss, p.info["name"]) for p in
+                             psutil.process_iter(["name", "memory_info"]) if p.info.get("memory_info"))[1]
+            if out["top"].lower().startswith(("llama-server", "ollama")):
+                out["own_brain"] = True  # kendi beynimiz: "kapat" önerilmez (beyin zaten RAM yüksekken uyutulur)
+        except Exception:
+            pass
+    try:
+        b = psutil.sensors_battery()
+        if b is not None:
+            out["battery"], out["plugged"] = b.percent, b.power_plugged
+    except Exception:
+        pass
+    return out
+
+
+def start_herald(deliver):
+    """Kendiliğinden haber verme (herald.py): yaklaşan toplantı, dolan bellek/disk, azalan pil."""
+    herald.EVENTS = _herald_events
+    herald.SYSTEM = _herald_system
+    herald.DELIVER = deliver
+    herald.BUSY = lambda: bool(getattr(TURN_LOCK, "locked", lambda: False)()) or bool(
+        getattr(sys.modules.get("voice"), "_speaking", [False])[0])
+    herald.MODE = lambda: modes.STATE.get("active")
+    return herald.start()
+
+
+def start_dictation():
+    """Bas-konuş dikte (dictate.py): Ctrl+Alt+Boşluk basılıyken konuş, bırakınca açık uygulamaya yapışır."""
+    try:
+        import numpy as np
+        import voice as _voice
+    except Exception:  # ses paketleri yok: dikte kapalı
+        return False
+
+    def transcribe(audio):
+        segs, _ = _voice._load_whisper().transcribe(audio.astype(np.float32) / 32768, language="tr", vad_filter=True,
+                                                    condition_on_previous_text=False)
+        return " ".join(s.text.strip() for s in segs)
+    dictate.TRANSCRIBE = transcribe
+    dictate.PASTE = desktop.type_text
+    dictate.EMIT = lambda ev: globals()["UI_EMIT"](ev)
+    if dictate.start():
+        print("(Dikte açık: Ctrl+Alt+Boşluk basılı tut, konuş, bırak; yazı açık uygulamaya yapışır.)", flush=True)
+        return True
+    return False
+
+
 def quick_command(user):
     """Saat, tarih, ses/parlaklık seviyesi, uygulama açma ve müzik komutları. Komut değilse None."""
     if (reply := media_shortcut(user)):
@@ -1893,6 +2413,10 @@ def quick_command(user):
         return f"Efendim, saat {n:%H:%M}."
     if DATE_Q.search(user):
         return f"Efendim, bugün {n:%d.%m.%Y} {GUNLER[n.weekday()]}."
+    if (reply := quick.answer(user)):  # döviz, hava, namaz vakti, sistem durumu: modelsiz, önbellekten
+        return reply
+    if (reply := modes.quick(user)):  # "kodlama modu", "odak modu 25 dakika", "modu kapat"
+        return f"Efendim, {reply[0].lower() + reply[1:]}"
     if (m := VOLUME_SET.search(user)):
         return f"Efendim. ({desktop.set_volume(m.group(1))})"
     if VOLUME_MAX.search(user):
@@ -2328,13 +2852,16 @@ class Session:
             return "done"
         # "fareyle sonraki şarkıya geç" medya tuşuna basılarak değil fareyle yapılmalı: kısayolu atla.
         # Tanıştırılmış biri için kısayollardan sadece müzik (uygulama açma, parlaklık vb. sahibin).
+        t_quick = time.monotonic()
         reply = None if MOUSE_REQUEST.search(user) else (
             media_shortcut(user, person["address"]) if person else quick_command(user))
+        quick_ms = (time.monotonic() - t_quick) * 1000
         # Başkasının konuşması sahibin kaydına (geçmiş araması, puanlama) girmez; ekranda/arka plan kaydında görünür
         if reply:
             self.last_reply = reply
             print(f"FRIDAY: {reply}\n")
             ui_say(reply, who)
+            perf.instant(quick_ms, source="kişi" if person else "sahip", text=user)
             if speaker:
                 speaker.say(re.sub(r"\s*\(.*?\)", "", reply))
             if not person:
@@ -2490,7 +3017,10 @@ def main(argv=None):
     UI_EMIT({"type": "state", "state": "thinking"})
     UI_EMIT({"type": "effort", "level": EFFORT, **EFFORT_PROFILES[EFFORT], "code_mode": CODE_MODE, "fast_low": FAST_LOW})
     if BACKEND == "llamacpp":
-        start_brain()
+        try:
+            start_brain()
+        except BrainError as e:
+            sys.exit(str(e))
     if voice_mode and voice is not None:
         try:
             speaker = voice_speaker = voice.Speaker()
@@ -2504,6 +3034,8 @@ def main(argv=None):
     LIVE["session"] = s
     if BACKEND == "llamacpp":
         threading.Thread(target=prime_cache, args=(system,), daemon=True).start()
+    threading.Thread(target=quick.warm, daemon=True, name="quick-warm").start()  # ilk döviz/hava sorusu da anında
+    threading.Thread(target=start_dictation, daemon=True, name="dikte-baslat").start()
 
     def notify_user(title, text, spoken):
         reminders.notify(title, text)
@@ -2515,6 +3047,8 @@ def main(argv=None):
     announce = lambda text: notify_user("FRIDAY", text, f"Efendim, {text}")  # noqa: E731
     reminders.start(lambda text: notify_user("FRIDAY hatırlatıyor", f"Hatırlatma: {text}",
                                              f"Efendim, hatırlatma: {text}"))
+    start_herald(lambda text, spoken: notify_user("FRIDAY", text, f"Efendim, {text[0].lower() + text[1:]}")
+                 if spoken else (print(f"\n🔔 {text}\n"), UI_EMIT({"type": "notice", "text": text})))
     import improve
     if improve.due():  # haftada bir, yeterince 👎 biriktiyse kendini arka planda inceler
         self_review()
@@ -2526,7 +3060,7 @@ def main(argv=None):
             def ask_yes_no(question):
                 voice_speaker.say(question)
                 voice_speaker.wait()
-                answer = voice.listen(verify=True) or ""
+                answer = voice.listen(verify=True, preroll=False) or ""  # onayda FRIDAY'in kendi sesi sayılmasın
                 print(f"Sen (sesli): {answer}")
                 return spoken_yes(answer)
             reminders.notify("FRIDAY hazır", "Dinliyorum Efendim. 'Friday' diye seslenebilirsiniz.")
@@ -2642,6 +3176,7 @@ def main(argv=None):
     print()
     typed = None  # FRIDAY konuşurken basılan tuş: Enter = hemen dinle, harf = yazmaya devam
     follow = False  # uyandırma modunda cevaptan sonra birkaç saniye "Friday" demeden devam edilebilir
+    barged_listen = False  # son dinleme söz kesmeden mi başladı (boş çıkarsa yankı sayılır)
     try:
         while True:
             heard = False  # sesli girdi mi: kimin söylediğine (sahip / tanıştırılmış biri) sadece seste bakılır
@@ -2649,6 +3184,8 @@ def main(argv=None):
                 if wake_mode and follow:
                     print("  (devam edebilirsin...)", flush=True)
                     user = ui_listen(wake_mode)
+                    if barged_listen:
+                        barged_listen = voice.barge_result(bool(user)) and False
                     follow = heard = bool(user) and voice_allowed(watcher)
                     if not follow:
                         continue
@@ -2684,6 +3221,8 @@ def main(argv=None):
                     continue
                 print("  (dinliyorum...)", flush=True)
                 user = ui_listen(wake_mode)
+                if barged_listen:
+                    barged_listen = voice.barge_result(bool(user)) and False
                 if not user:
                     print("  (bir şey duyamadım)")
                     continue
@@ -2702,6 +3241,11 @@ def main(argv=None):
                     typed = s.speaker.wait(interruptible=not wake_mode)
                     if typed:
                         print("(susturuldu)")
+                    if getattr(s.speaker, "barged", False):  # sözü kesildi: "Friday" ya da Enter beklemeden dinle
+                        s.speaker.barged = False
+                        print("(sözümü kestin, dinliyorum)", flush=True)
+                        follow, typed = wake_mode, (None if wake_mode else "\r")
+                        barged_listen = True
     finally:
         if watcher:
             watcher.stop()

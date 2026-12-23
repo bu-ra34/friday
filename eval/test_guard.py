@@ -207,8 +207,12 @@ class TurnBase(unittest.TestCase):
         f.ask_yes_no = lambda q: self.asked.append(q) or self.answer
         self._run = mock.patch.object(f, "_run", lambda args, timeout, stdin=None: self.shell.append(args[-1]) or ("çıktı", 0))
         self._run.start()
+        # Bu sınıftaki testler "otomatik çalıştır" açıkken güvenlik kapılarını sınar (FRIDAY_AUTO_RUN=1 davranışı).
+        self._auto = mock.patch.object(f, "AUTO_RUN", True)
+        self._auto.start()
 
     def tearDown(self):
+        self._auto.stop()
         self._run.stop()
         f.chat_once, tools, f.toolroute.MODE, f.ask_yes_no, f.mouse_sticky = self._saved
         f.TOOLS.clear()
@@ -411,6 +415,19 @@ class TestClaimNeedsEvidence(TurnBase):
         reply = self.turn(convo, [call("web_search", query="x"), call("run_shell", command="Get-Date"),
                                   say("Efendim, anlaşıldı.")])
         self.assertEqual(reply, "Efendim, anlaşıldı.")
+
+
+class TestAutoRunDefault(TurnBase):
+    def test_default_is_off_and_env_turns_it_on(self):
+        import importlib.util
+        src = importlib.util.find_spec("friday").origin
+        self.assertIn('AUTO_RUN = os.environ.get("FRIDAY_AUTO_RUN", "0") == "1"', Path(src).read_text(encoding="utf-8"))
+
+    def test_off_asks_before_harmless_shell(self):
+        with mock.patch.object(f, "AUTO_RUN", False):
+            convo = self.new()
+            self.turn(convo, [call("run_shell", command="Get-Date"), say("Efendim, olmadı.")])
+        self.assertEqual((self.shell, len(self.asked)), ([], 1))  # reddedildi: çalışmadı, bir kez soruldu
 
 
 class TestExitCode(TurnBase):

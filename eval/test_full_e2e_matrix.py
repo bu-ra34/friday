@@ -309,7 +309,7 @@ class TestLlamaArgsProfileMatrix(_IsolatedEnvMixin, unittest.TestCase):
         "-m", "--host", "--port", "-ngl", "-t", "-fa", "-c", "-ctk", "-ctv",
         "-ub", "-np", "-cram", "--prio", "--poll", "--chat-template-kwargs",
         "--temp", "--top-p", "--top-k", "--min-p", "--n-cpu-moe",
-        "--sleep-idle-seconds", "--mmproj",
+        "--sleep-idle-seconds", "--mmproj", "--slot-save-path", "-md", "-ngld", "--draft-max", "--draft-min",
     })
     _BOOL_FLAGS = frozenset({
         "--jinja", "-kvu", "--no-reasoning-preserve", "--no-repack",

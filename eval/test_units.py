@@ -361,6 +361,45 @@ class TestFitContext(unittest.TestCase):
 
 
 # (12) imza eşliği
+class TestCapabilities(unittest.TestCase):
+    """'Ne yapabiliyorsun': her turda araçların bir kısmı gider; katalog hepsini göstermeli ve hep gönderilmeli."""
+
+    def test_catalog_lists_all_sections(self):
+        out = f.my_capabilities()
+        for name in ("phone_do", "spotify_play", "rag_search", "look_at_camera", "read_mail"):
+            self.assertIn(name, out)
+        self.assertNotIn(" | ", out.split("ÖNE ÇIKAN")[0])  # bölüm talimatı açıklamaya karışmamalı
+
+    def test_topic_filter_and_always_sent(self):
+        self.assertIn("phone_do", f.my_capabilities("telefon"))
+        self.assertNotIn("spotify_play", f.my_capabilities("telefon"))
+        names = {s["function"]["name"] for s in f.route_specs("neler yapabiliyorsun", [], f.TOOL_SPECS)}
+        self.assertIn("my_capabilities", names)
+
+    def test_guide_covers_every_section_and_names_real_tools(self):
+        import re as _re
+        guide = f.guide_sections()
+        self.assertIn("genel", guide)
+        self.assertEqual(set(guide) - {"genel"} - set(f.CAP_LABELS), set())  # bilinmeyen bölüm adı yok
+        used = set()
+        for sp in (*f.ALL_TOOL_SPECS, *f.TOOL_SPECS):
+            n = sp["function"]["name"]
+            used.add("core" if n in f.toolroute.CORE else (f.toolroute.sections_of_tool(n) or ["other"])[0])
+        self.assertEqual(used - set(guide) - {"other"}, set())  # aracı olan her bölümün rehberi var
+        raw = f.GUIDE_FILE.read_text(encoding="utf-8")
+        tools = set(f.TOOLS) | {sp["function"]["name"] for sp in (*f.ALL_TOOL_SPECS, *f.TOOL_SPECS)}
+        named = set(_re.findall(r"`([a-z][a-z0-9]*_[a-z0-9_]+)`", raw))
+        self.assertEqual(named - tools, set())  # rehberde adı geçen her araç gerçekten kayıtlı
+
+    def test_guide_reaches_the_model(self):
+        self.assertIn("Onay kapıları", f.my_capabilities())
+        tel = f.my_capabilities("telefon")
+        self.assertIn("KULLANIM REHBERİ", tel)
+        self.assertIn("WhatsApp", tel)
+        lvl = f.my_capabilities("seviye")  # araç açıklamasında değil, rehberde geçen konu
+        self.assertIn("sohbet ve müzik", lvl)
+
+
 class TestSignatures(unittest.TestCase):
     def test_parity(self):
         w = fakes.World(CASE["t01"], f, REAL, datetime(2026, 10, 27, 14, 5))
@@ -836,7 +875,8 @@ class TestLevels(PeopleBase):
         names = set(REAL) - {"flag_misuse"}  # flag_misuse sahibe hiç sunulmaz
         f.TOOL_SPECS = [{"type": "function", "function": {"name": n, "parameters": {}}} for n in sorted(names)]
         want = {1: f.GUEST_TOOLS, 2: f.GUEST_TOOLS | {"web_search", "read_url"},
-                3: (names - {"introduce_person", "forget_person", "remember", "background_research", "save_routine"})
+                3: (names - {"introduce_person", "forget_person", "remember", "background_research", "save_routine",
+                             "organize_folder", "undo_organize"})
                 | {"flag_misuse"}}
         self.assertEqual(f.GUEST_TOOLS, {"spotify_play", "spotify_queue", "spotify_now", "media", "now_playing",
                                          "set_volume"})

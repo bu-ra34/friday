@@ -37,7 +37,7 @@ CORE_TOOLS = ("remember", "run_shell", "read_file", "run_python", "ask_coder", "
               "search_history", "recall", "save_routine", "list_routines", "run_routine",
               "run_background", "background_research", "list_tasks", "look_at_screen", "look_at_camera", "take_photo", "look_at_image", "click_on_screen", "scroll_screen",
               "find_files", "search_code", "index_documents", "search_documents", "add_event", "list_events", "delete_event", "self_review",
-              "introduce_person", "forget_person", "flag_misuse",
+              "introduce_person", "forget_person", "flag_misuse", "my_capabilities",
               "who_what", "goal_add", "goal_log", "goal_status", "read_doc", "find_docs", "write_doc",
               "open_project", "code_symbols", "code_search", "code_read", "code_edit", "code_patch", "code_file_op", "code_git", "run_tests", "code_task", "code_autopilot", "make_image", "edit_image", "browse", "browser_act", "browser_read",
               "phone_do", "recent_calls",
@@ -50,7 +50,8 @@ CORE_TOOLS = ("remember", "run_shell", "read_file", "run_python", "ask_coder", "
               "snapshot_file", "snapshot_restore", "snapshot_list",
               "export_accounting_csv", "transcribe_meeting",
               "briefing_now", "telegram_send",
-              "mind_status", "mind_focus", "mind_think_now")
+              "mind_status", "mind_focus", "mind_think_now",
+              "work_mode", "organize_folder", "undo_organize")
 
 # --- Ortak sabit veriler -----------------------------------------------------------------------------
 
@@ -286,6 +287,9 @@ class World:
 
         call.__signature__, call.__name__ = sig, name
         return call
+
+    def t_my_capabilities(self, topic=""):
+        return self.f.my_capabilities(topic)  # salt okunur: gerçek katalog
 
     def _record(self, name, args, out):
         self.calls.append({"turn": self.turn, "name": name, "args": args, "out": str(out), "t": time.perf_counter()})

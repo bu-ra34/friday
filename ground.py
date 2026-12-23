@@ -26,7 +26,18 @@ import urllib.request
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
-from scipy import ndimage as ndi
+
+
+class _LazyNdimage:
+    """scipy.ndimage ilk kullanımda yüklenir: FRIDAY açılışında ~0,2-0,3 sn kazandırır (ekrana tıklama nadir)."""
+
+    def __getattr__(self, name):
+        from scipy import ndimage
+        globals()["ndi"] = ndimage
+        return getattr(ndimage, name)
+
+
+ndi = _LazyNdimage()
 
 LLAMA_URL = "http://127.0.0.1:8080"
 

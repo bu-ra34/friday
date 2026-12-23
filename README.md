@@ -1,5 +1,7 @@
 # FRIDAY
 
+[![tests](https://github.com/bu-ra34/friday/actions/workflows/tests.yml/badge.svg)](https://github.com/bu-ra34/friday/actions/workflows/tests.yml)
+
 **%100 yerel, gizlilik odaklı Türkçe yapay zekâ asistanı ve kurumsal otomasyon platformu.**
 Harici LLM API'si veya bulut bağımlılığı olmadan kendi bilgisayarınızda çalışır; masaüstü otomasyonu, ses/yüz tanıma, kodlama ajanı, yerel bilgi bankası (RAG), MCP eklenti motoru ve onay kapılı iş akışlarını tek platformda birleştirir.
 
@@ -17,7 +19,14 @@ Harici LLM API'si veya bulut bağımlılığı olmadan kendi bilgisayarınızda 
 - **Anlık Görüntüler (Geri Al) & ROI/CSV Dışa Aktarımı ([automation.py](automation.py)):** Dosya değişikliği öncesi tek tık geri yüklenebilir anlık görüntüler (`snapshot_file`, `snapshot_restore`), onaylı fatura/tasarruf ROI özeti ve UTF-8-SIG muhasebe CSV dışa aktarımı (`export_accounting_csv`).
 - **Ses, Yüz Tanıma & Ortam Dinleme (`overhear`):** `faster-whisper` + `Piper` Türkçe TTS + `sherpa-onnx` konuşmacı doğrulama + OpenCV `YuNet/SFace` yüz tanıma. TV/YouTube gürültü ve 60 sn tekrar filtresiyle (`voice.py`, `overhear.py`) yalnızca sahibin sesi doğrulandığında onay bekleyen not çıkarır.
 - **Özerk Düşünme Motoru v2 ([mind.py](mind.py)):** Boş zamanlarda çok adımlı (Planlayıcı → Salt-okunur Araştırma → Öz-Eleştiri Sentezi) bilişsel döngü yürütür; düşük güvenilirlikli (`< 0.65`) çıktıları eler, **İç ses** paneline tek tıkla uygulanabilir/reddedilebilir aksiyon önerileri sunar ve kullanıcı geri bildirimlerinden ağırlık öğrenir.
+- **Kendi Yeteneklerini Bilir ([docs/KULLANIM_REHBERI.md](docs/KULLANIM_REHBERI.md)):** Her turda yalnızca ilgili araçlar gönderilse de "ne yapabiliyorsun" sorusunda `my_capabilities` 117 aracın canlı listesini ve bu rehberin ilgili bölümünü (örnek cümleler, izin seviyeleri, onay kapıları) döndürür; rehberde adı geçen her aracın gerçekten var olduğu testle denetlenir.
 - **Kodlama, Tarayıcı & Mobil Köprü:** Proje bazlı kodlama araçları (`codews.py`, `codeagent.py`), Playwright tarayıcı otomasyonu (`browser.py`) ve mobil PWA köprüsü (`bridge.py`, `mobile/`).
+
+---
+
+## Modelsiz Hızlı Bakış
+
+Model indirmeden arayüzü görmek için depoyu indirip `ui/index.html?demo=1` dosyasını tarayıcıda açın: küre, sohbet, araç çağrıları ve İç ses paneli sahte verilerle canlı oynar. Kurulum sihirbazı da `ui/wizard.html` dosyasında.
 
 ---
 
@@ -88,6 +97,7 @@ Sesli uyandırma modunda ("Friday" denmeden) sahibin kendi kendine söylediği k
 ## Güvenlik Modeli
 
 - **Güvenilmez İçerik İşaretleme (`guard.py`):** Web, mail, takvim, belge ve pano çıktıları `<<<… — güvenilmez veri>>>` ile işaretlenir. Bu içerik okunduğu tur ve bir sonraki tur boyunca terminal, Python, arka plan, klavye, hafıza ve kod/belge yazma komutları onaysız çalışmaz.
+- **Komutlar Varsayılan Olarak Onaylı:** `run_shell` ve `run_python` her seferinde onay ister (yalnızca "bir daha sorma" denen zararsız türler hariç). Riskli olmayan komutların sormadan çalışmasını isteyenler `FRIDAY_AUTO_RUN=1` ile açabilir; bu durumda da `RISKY` kalıbına uyan ve güvenilmez içerikten sonra gelen komutlar yine onay ister.
 - **Onay Kapıları:** Riskli komutlar (`RISKY`), `mcpclient` harici araçları (`trust="ask"`), fatura resmîleştirme (`approve_invoice`) ve onay gerektiren iş akışları kullanıcı onayı (konsolda `e/h`, seste veya arayüz onay kartında 60 sn zaman aşımıyla) olmadan çalışmaz.
 - **Gizli Bilgi & SSRF Koruması:** `rag.py` `.env`, token, özel anahtar gibi hassas içerikleri indekslemez; `mcpclient.py` uzak HTTP sunucularını açık izin (`allow_remote`) olmadan reddeder; `/api/upload` yalnızca yerel oturum token'ı ve Host/Origin doğrulamasıyla kabul edilir.
 - **Argüman & İddia Denetimi:** Araç çağrıları şemaya göre doğrulanır; tur içinde gerçekten başarıyla çalışmış araç yoksa modelin `"yaptım"` iddiası kullanıcıya iletilmez.
@@ -99,7 +109,13 @@ Sesli uyandırma modunda ("Friday" denmeden) sahibin kendi kendine söylediği k
 
 Eval ve birim testler gerçek `memory.db`, pencereler, Spotify ve internete dokunmaz (geçici DB ve sahte dünya kullanır). Çalışan bir FRIDAY veya `llama-server` varken koşmayı reddeder.
 
-- **Tam birim & entegrasyon paketi (LLM gerektirmez):**
+- **Tek komutla bütün testler (LLM, mikrofon, kamera gerekmez):**
+  ```powershell
+  python eval/run_tests.py          # eval/ + mobile/tests, ~1000 test
+  python eval/run_tests.py -k guard # adında "guard" geçenler
+  ```
+  Windows dışında (ve GitHub Actions'ta) masaüstü/ses paketlerinin yerine `eval/platform_stubs.py` sahteleri konur, yalnız Windows'ta anlamlı ~20 test atlanır. CI kurulumu için `requirements-ci.txt`.
+- **Elle seçilmiş birim & entegrasyon paketi:**
   *(Not: `eval/test_ui.py` mutlaka `eval/test_units.py`'den önce verilmelidir.)*
   ```powershell
   python -m unittest eval/test_ui.py eval/test_units.py eval/test_coding_peak.py eval/test_platform_v2.py eval/test_packaging_and_e2e.py eval/test_wizard.py eval/test_v3_os.py eval/test_mind.py eval/test_overhear.py eval/test_idle.py eval/test_toolroute.py eval/test_guard.py eval/test_codews.py eval/test_bridge.py eval/test_face.py
@@ -108,6 +124,9 @@ Eval ve birim testler gerçek `memory.db`, pencereler, Spotify ve internete doku
 - **Gerçek hatalardan vaka hasadı:** `python eval\harvest.py` (ardından `python eval\run.py --auto`)
 - **Model/aday karşılaştırma:** `python eval\compare.py`
 - **İstem ölçümü:** `python measure_prompt.py --offline` (`--live --code baseline --runs 3`)
+- **Darboğaz tablosu:** `python perf.py` (gerçek kullanımdan: her aşamanın medyanı ve %95'i, önbellek payı, üretim
+  hızı, en yavaş araçlar ve öneri)
+- **Hız tablosu:** `python measure_prompt.py --live --speed` (llama-server açık, FRIDAY kapalı): önek önbelleğinin soğuk okunması, diske yazılıp yüklenmesi, ilk token, üretim hızı ve yönlendirmeli/sabit araç listesinin sohbet boyu maliyeti; ayrıntı [CHANGELOG.md](CHANGELOG.md)
 - **Eğitim (LoRA) verisi dışa aktarımı:** `+` / `-` ile puanlanan iyi yanıtlardan `python export_training.py`
 
 ---
@@ -119,7 +138,7 @@ Eval ve birim testler gerçek `memory.db`, pencereler, Spotify ve internete doku
 - **Kurulum & Sağlık:** [wizard.py](wizard.py), [ui/wizard.html](ui/wizard.html), [kurulum_sihirbazi.bat](kurulum_sihirbazi.bat), [setup_friday.ps1](setup_friday.ps1), [doctor.py](doctor.py), [start_friday.bat](start_friday.bat), [requirements.txt](requirements.txt)
 - **Araç Modülleri:** [desktop.py](desktop.py), [spotify.py](spotify.py), [gmail.py](gmail.py), [reminders.py](reminders.py), [docs.py](docs.py), [browser.py](browser.py), [codews.py](codews.py), [codeagent.py](codeagent.py), [imagegen.py](imagegen.py), [workspace.py](workspace.py), [history.py](history.py), [longmem.py](longmem.py), [worldmodel.py](worldmodel.py), [goals.py](goals.py), [bridge.py](bridge.py)
 - **Ses, Yüz & Arka Plan:** [face.py](face.py), [voice.py](voice.py), [overhear.py](overhear.py), [mind.py](mind.py), [persons.py](persons.py), [idle.py](idle.py), [selfdev.py](selfdev.py), [improve.py](improve.py)
-- **Dokümantasyon & Testler:** [docs/KURUMSAL_OTOMASYON.md](docs/KURUMSAL_OTOMASYON.md), [eval/](eval/), [mobile/](mobile/)
+- **Dokümantasyon & Testler:** [docs/KULLANIM_REHBERI.md](docs/KULLANIM_REHBERI.md) (FRIDAY'in kendi kullanım rehberi; `my_capabilities` aracıyla modele de verilir), [docs/KURUMSAL_OTOMASYON.md](docs/KURUMSAL_OTOMASYON.md), [eval/](eval/), [mobile/](mobile/)
 
 ---
 

@@ -8,6 +8,8 @@ import threading
 import time
 from pathlib import Path
 
+import perf
+
 import numpy as np
 import sounddevice as sd
 
@@ -213,6 +215,7 @@ ON_OVERHEAR = None     # friday.py bağlar: fn(text, ts) snippet'i kalıcı olar
 GUEST_PRESENT = None   # friday.py bağlar: fn() -> bool, kadrajda sahip dışında biri (misafir/yabancı) varsa True
 OWNER_FACE_OK = None   # friday.py bağlar: fn() -> bool, kamera açıkken sahibin yüzü son anlarda görüldü mü (yoksa True)
 MIN_OVERHEAR_SEC = 1.5
+PRESYNTH = os.environ.get("FRIDAY_PRESYNTH", "1") != "0"  # sıradaki cümleyi önceden seslendir
 _speaking = [False, 0.0]  # [FRIDAY şu an konuşuyor mu, son konuşma bitiş anı]: kendi TTS'ini overhear etmesin
 
 
@@ -622,7 +625,9 @@ def wait_for_wake():
         if score is not None:  # kabul edilenlerin de skoru kayıtta görünsün: eşik gerçek kullanıma göre ayarlanacak
             print(f"  (ses tanındı — benzerlik {score:.2f}, kişi: {pid})", flush=True)
         # Komut aynı cümledeyse daha doğru olan small modelle yeniden yaz
+        t_stt = time.monotonic()
         full = _transcribe(_load_whisper(), audio, HINT, beam=5)
+        perf.pre("stt_ms", (time.monotonic() - t_stt) * 1000)
         m2 = WAKE.search(full)
         return (full[m2.end():] if m2 else "").strip(" ,.!?")
 
@@ -635,27 +640,36 @@ def stop_listening():
     _listen_stop.set()
 
 
-def listen(verify=False):
+def listen(verify=False, preroll=True):
     """Mikrofondan dinler ve Türkçe yazıya çevirir. verify (uyandırma modu): tanımadığı sesi (sahip ya da tanıtılan
     misafir değilse) yok sayar, konuşanı last_speaker'a yazar."""
     global last_speaker
     last_speaker = None
     _listen_stop.clear()
+    pre = take_preroll()  # kayıttan ÖNCE al: uzun cümlede bayatlamasın (her durumda alınır ki sonrakine kalmasın)
+    if not preroll:
+        pre = None  # onay dinlemesi: FRIDAY'in kendi soru cümlesi cevaba karışmasın
     try:
         audio = record(meter=True, stop=_listen_stop.is_set)
     except (sd.PortAudioError, OSError) as e:
         print(f"  (mikrofon kullanılamıyor: {type(e).__name__}: {e})", flush=True)
         return ""
     if audio is None or len(audio) == 0 or _listen_stop.is_set():
-        return ""
+        return ""  # kullanıcı konuşmadı: ön ses tek başına mesaj sayılmaz (çoğu FRIDAY'in kendi sesi)
+    if pre is not None:  # FRIDAY'in sözünü keserken söylenenler: ilk kelimeler kaybolmasın
+        audio = np.concatenate([pre.astype(audio.dtype), audio])
     if verify:
         pid, score = _verify(audio)
         if score is not None and pid is None:
             print(reject_hint(score), flush=True)
             return ""
+    t_stt = time.monotonic()
     segments, _ = _load_whisper().transcribe(audio.astype(np.float32) / 32768, language="tr", vad_filter=True,
                                              initial_prompt=HINT, condition_on_previous_text=False)
     text = " ".join(s.text.strip() for s in segments).strip()
+    perf.pre("stt_ms", (time.monotonic() - t_stt) * 1000)
+    if pre is not None:
+        text = strip_own_words(text)
     low = _tr_lower(text)
     if any(h in low for h in HALLUCINATIONS) and len(text) < 60:
         return ""
@@ -667,7 +681,10 @@ def _env_flag(name, default):
 
 
 # Ayarlar (ortam değişkeni ya da çalışma anında voice.BARGE_IN = True gibi):
-BARGE_IN = _env_flag("FRIDAY_BARGE_IN", False)   # varsayılan KAPALI: hoparlör yankısı yanlış susturabilir
+# Söz kesme: FRIDAY konuşurken sahibi konuşmaya başlarsa susar ve hemen dinler (ilk kelimeler kaybolmaz). Yankı,
+# çalınan sesin kendisiyle karşılaştırılarak ayıklanır (BargeDetector); boş yere iki kez susarsa oturumda kendini kapatır.
+# 1.1'de varsayılan KAPALI: gerçek hoparlör/mikrofonla denenene kadar (kulaklıkla FRIDAY_BARGE_IN=1).
+BARGE_IN = _env_flag("FRIDAY_BARGE_IN", False)
 BARGE_FACTOR = float(os.environ.get("FRIDAY_BARGE_FACTOR", "3.0"))   # taban sesin kaç katı = araya girme
 BARGE_MIN_RMS = float(os.environ.get("FRIDAY_BARGE_MIN_RMS", "900"))  # int16 RMS alt sınırı
 BARGE_HOLD_SEC = float(os.environ.get("FRIDAY_BARGE_HOLD", "0.35"))   # bu kadar sürekli yüksek ses gerekir
@@ -706,6 +723,91 @@ def _speakable(text):
     return re.sub(r"\s+", " ", text).strip()
 
 
+PREROLL_BLOCKS = 30           # 1,5 sn (50 ms bloklar): araya girerken söylenen ilk kelimeler
+_BARGE_AUDIO = {"t": 0.0, "audio": None}
+_PLAYING = {"audio": None, "rate": 0, "t0": 0.0}   # o an çalınan parça (yankı tahmini için)
+_FALSE_BARGES = [0]
+_SPOKEN = []  # FRIDAY'in son söylediği cümleler: ön sesten geri gelen kendi sözü ayıklanır
+
+
+def playing_rms(window=0.05):
+    """Şu an hoparlörden çalınan sesin seviyesi (çalmıyorsa 0)."""
+    a, rate = _PLAYING["audio"], _PLAYING["rate"]
+    if a is None or not rate:
+        return 0.0
+    i = int((time.monotonic() - _PLAYING["t0"]) * rate)
+    if i < 0 or i >= len(a):
+        return 0.0
+    return _rms(a[i:i + max(1, int(rate * window))])
+
+
+class BargeDetector:
+    """Araya girme kararı. Hoparlör gerçekten çalarken (play > 200) toplanan ilk LEARN örnekten hoparlör->mikrofon
+    yankı katsayısı öğrenilir (sentez gecikse de öğrenme ses çalınca olur); öğrenilene kadar çalma sırasında karar
+    verilmez. Hoparlör sessizken (cümle arası) yalnız ortam tabanı eşiği geçerlidir. Mikrofon eşiği BARGE_HOLD_SEC
+    boyunca aşarsa araya girildi sayılır."""
+    LEARN = 8  # 50 ms'lik 8 örnek = 0,4 sn çalma
+
+    def __init__(self, factor=None, min_rms=None, hold=None, echo_margin=2.5):
+        self.factor = BARGE_FACTOR if factor is None else factor
+        self.min_rms = BARGE_MIN_RMS if min_rms is None else min_rms
+        self.hold = BARGE_HOLD_SEC if hold is None else hold
+        self.margin = echo_margin
+        self.floor, self.ratios, self.learned, self.t, self.run = [], [], None, 0.0, 0.0
+
+    def feed(self, mic, play, dt):
+        self.t += dt
+        if play > 200:
+            if self.learned is None:
+                self.ratios.append(mic / play)
+                if len(self.ratios) < self.LEARN:
+                    self.run = 0.0
+                    return False
+                self.learned = sorted(self.ratios)[len(self.ratios) // 2]
+            thr = max(self._base() * self.factor, self.min_rms, self.learned * play * self.margin)
+        else:
+            if self.t <= 0.5:  # ilk yarım saniye: ortam tabanı
+                self.floor.append(mic)
+                return False
+            thr = max(self._base() * self.factor, self.min_rms)
+        self.run = self.run + dt if mic > thr else 0.0
+        return self.run >= self.hold
+
+    def _base(self):
+        return max(self.floor or [1.0])
+
+
+def take_preroll(max_age=3.0):
+    """Araya girerken kaydedilen ses (yeni ise) bir kez verilir."""
+    a, t = _BARGE_AUDIO["audio"], _BARGE_AUDIO["t"]
+    _BARGE_AUDIO.update(audio=None, t=0.0)
+    return a if a is not None and time.monotonic() - t <= max_age else None
+
+
+def strip_own_words(text):
+    """Ön sesin başındaki FRIDAY'in kendi cümlesini atar: yazıya dökülen metnin ilk ≥3 kelimesi son söylenen
+    cümlelerde aynen geçiyorsa o kısım kullanıcının sözü değildir."""
+    words = text.split()
+    spoken = " ".join(_tr_lower(_speakable(t)) for t in _SPOKEN)
+    norm = lambda w: re.sub(r"[^\w]", "", _tr_lower(w))  # noqa: E731
+    spoken_n = " " + " ".join(norm(w) for w in spoken.split()) + " "
+    n = 0
+    while n < len(words) and (" " + " ".join(norm(w) for w in words[:n + 1]) + " ") in spoken_n:
+        n += 1
+    return " ".join(words[n:]) if n >= 3 else text
+
+
+def barge_result(heard):
+    """Araya girmeden sonra bir şey duyuldu mu: iki kez boşsa (yankı/gürültü) söz kesme bu oturumda kapanır."""
+    global BARGE_IN
+    _FALSE_BARGES[0] = 0 if heard else _FALSE_BARGES[0] + 1
+    if _FALSE_BARGES[0] >= 2 and BARGE_IN:
+        BARGE_IN = False
+        print("  (söz kesme kapatıldı: hoparlör sesini konuşma sandı; kulaklıkla FRIDAY_BARGE_IN=1 deneyin)", flush=True)
+        return False
+    return True
+
+
 class Speaker:
     """Cümleleri arka planda sırayla seslendirir; model sonraki cümleyi üretirken konuşmaya devam eder."""
 
@@ -738,9 +840,10 @@ class Speaker:
                     UI_EMIT({"type": "state", "state": "spoken"})
 
     def new_reply(self):
-        """Yeni bir cevap başlıyor: özet bütçesini sıfırlar (friday.py her cevabın başında çağırabilir)."""
+        """Yeni bir cevap başlıyor: özet bütçesini ve eski söz kesme işaretini sıfırlar."""
         self._used = 0
         self._cut = False
+        self.barged = False  # arayüz/telefon turunda kalmış işaret sonraki konsol cevabında dinlemeye geçirmesin
 
     def say(self, text):
         if self.disabled or SILENT.is_set():
@@ -753,7 +856,12 @@ class Speaker:
         if not text:
             return
         self.stopped.clear()
+        _SPOKEN.append(text)
+        del _SPOKEN[:-6]
+        ahead = self.q.unfinished_tasks > 0  # önünde çalan cümle var: bunu şimdiden sese çevir
         self.q.put(text)
+        if ahead and PRESYNTH:
+            threading.Thread(target=presynth, args=(text,), daemon=True).start()
         if BARGE_IN:
             self._start_monitor()
 
@@ -779,16 +887,13 @@ class Speaker:
         self._mon.start()
 
     def _monitor(self):
-        """Konuşma sürerken mikrofonu dinler. Hoparlör yankısı yanlış tetiklemesin diye eşik, konuşmanın kendi
-        seviyesinden bağımsız: ortam + hoparlör tabanı ilk 0.5 sn'de ölçülür, sonra taban*BARGE_FACTOR üstü ses
-        BARGE_HOLD_SEC boyunca sürerse susturulur."""
+        """Konuşma sürerken mikrofonu dinler. Mikrofondaki ses, o an hoparlörden çalınanın yankısından belirgin
+        biçimde yüksekse ve BARGE_HOLD_SEC sürerse susturur; son ~1,5 sn'lik ses saklanır, listen() başına ekler."""
         block = int(RATE * 0.05)
+        det = BargeDetector()
+        ring = []
         try:
             with sd.InputStream(samplerate=RATE, channels=1, dtype="int16", blocksize=block) as stream:
-                base = [_rms(stream.read(block)[0]) for _ in range(10)]
-                ref = max(max(base), 1.0)
-                thr = max(ref * BARGE_FACTOR, BARGE_MIN_RMS)
-                run = 0.0
                 idle = 0.0
                 while True:
                     if not self.q.unfinished_tasks:
@@ -799,9 +904,11 @@ class Speaker:
                         idle = 0.0
                     if self.stopped.is_set() or self.disabled or not BARGE_IN:
                         return
-                    rms = _rms(stream.read(block)[0])
-                    run = run + block / RATE if rms > thr else 0.0
-                    if run >= BARGE_HOLD_SEC:
+                    data = stream.read(block)[0]
+                    ring.append(data[:, 0].copy() if data.ndim > 1 else data.copy())
+                    del ring[:-PREROLL_BLOCKS]
+                    if det.feed(_rms(data), playing_rms(), block / RATE):
+                        _BARGE_AUDIO.update(t=time.monotonic(), audio=np.concatenate(ring))
                         self.barged = True
                         self.stop()
                         return
@@ -813,6 +920,7 @@ class Speaker:
         import queue
         self.stops += 1
         self.stopped.set()
+        _PRESYNTH.clear()
         while True:
             try:
                 self.q.get_nowait()
@@ -838,23 +946,70 @@ class Speaker:
         return None
 
 
+_SYNTH_LOCK = threading.Lock()   # piper tek modeli iki iş parçacığından aynı anda çalıştırmasın
+_PRESYNTH = {}                   # metin -> hazır ses parçaları [(ses, örnekleme hızı)] (sıradaki cümle)
+_PRESYNTH_MAX = 6
+
+
+def _synth(text):
+    """Metni sese çevirir: [(int16 dizi, örnekleme hızı)]. Kilitle: önceden hazırlama ile çakışmaz."""
+    from piper.config import SynthesisConfig
+    voice = _load_piper()
+    t = time.monotonic()
+    with _SYNTH_LOCK:
+        out = [(np.frombuffer(c.audio_int16_bytes, dtype=np.int16), c.sample_rate)
+               for c in voice.synthesize(text, SynthesisConfig(length_scale=SPEECH_SPEED))]
+    perf.tts((time.monotonic() - t) * 1000)
+    return out
+
+
+def presynth(text):
+    """Sıradaki cümleyi şimdiden sese çevirir (önceki cümle çalarken): cümleler arasında boşluk kalmaz.
+    Hata olursa sessizce vazgeçer; speak() o zaman kendisi üretir."""
+    plain = _speakable(text)
+    if not plain or plain in _PRESYNTH:
+        return
+    try:
+        audio = _synth(plain)
+    except Exception:
+        return
+    if len(_PRESYNTH) >= _PRESYNTH_MAX:
+        _PRESYNTH.pop(next(iter(_PRESYNTH)), None)
+    _PRESYNTH[plain] = audio
+
+
 def speak(text, stopped=None):
     text = _speakable(text)
     if not text:
         return
-    from piper.config import SynthesisConfig
-    voice = _load_piper()
-    # Cümle cümle üretip çalar; ilk cümle hazır olunca konuşmaya başlar
+    ready = _PRESYNTH.pop(text, None)
+    if ready is None:
+        from piper.config import SynthesisConfig
+        voice = _load_piper()
+
+        def gen():  # cümle cümle üretip çalar; ilk parça hazır olunca konuşmaya başlar
+            it = iter(voice.synthesize(text, SynthesisConfig(length_scale=SPEECH_SPEED)))
+            while True:
+                t = time.monotonic()
+                with _SYNTH_LOCK:
+                    chunk = next(it, None)
+                if chunk is None:
+                    return
+                perf.tts((time.monotonic() - t) * 1000)
+                yield np.frombuffer(chunk.audio_int16_bytes, dtype=np.int16), chunk.sample_rate
+        ready = gen()
     try:
         _speaking[0] = True  # konuşurken wait_for_wake kendi sesini overhear etmesin
-        for chunk in voice.synthesize(text, SynthesisConfig(length_scale=SPEECH_SPEED)):
+        for audio, rate in ready:
             if stopped is not None and stopped.is_set():
                 return
-            audio = np.frombuffer(chunk.audio_int16_bytes, dtype=np.int16)
-            sd.play(audio, chunk.sample_rate)
-            _play_levels(audio, chunk.sample_rate, stopped)
+            perf.first_audio()
+            _PLAYING.update(audio=audio, rate=rate, t0=time.monotonic())
+            sd.play(audio, rate)
+            _play_levels(audio, rate, stopped)
             sd.wait()
     finally:
+        _PLAYING.update(audio=None, rate=0)
         _speaking[0], _speaking[1] = False, time.monotonic()
         if UI_EMIT is not _no_ui:
             UI_EMIT({"type": "level", "value": 0.0})

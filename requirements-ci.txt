@@ -1,0 +1,13 @@
+# Testleri her işletim sisteminde koşmak için (GitHub Actions, Linux). Windows'a özgü masaüstü/ses paketleri
+# kurulmaz: eval/platform_stubs.py onların yerine sahte modül koyar. Tam kurulum için requirements.txt.
+numpy
+scipy
+Pillow
+psutil
+openpyxl
+python-docx
+pypdf
+pdfplumber
+qrcode
+pytest
+opencv-python-headless
