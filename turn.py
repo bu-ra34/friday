@@ -14,6 +14,7 @@ import time
 import urllib.error
 from concurrent.futures import ThreadPoolExecutor
 
+import claudebrain
 import desktop
 import guard
 import longmem
@@ -97,10 +98,11 @@ class ReplyStream:
 
     SPOKEN_MAX = 3
 
-    def __init__(self, speaker=None, address="Efendim", who=None):
+    def __init__(self, speaker=None, address="Efendim", who=None, brain=None):
         self.speaker, self.buf, self.text, self.started, self.in_code = speaker, "", "", False, False
         self.address = address  # sahip için "Efendim", tanıştırılmış biri için onun hitabı
         self.who = who  # arayüzde kime verilen cevap (None = sahip)
+        self.tag = {"brain": brain} if brain else {}  # arayüz cevabın yanında kimin yazdığını göstersin (Claude)
         self.spoken = 0
         self.names = F.known_names()
         self.tools_used = False  # respond() bu turda bir araç BAŞARIYLA çalışınca True yapar (iddianın kanıtı)
@@ -114,8 +116,8 @@ class ReplyStream:
     def ui_end(self, text):
         """Arayüze cevabın son, temizlenmiş halini yollar (hiç cümle akmadıysa önce başlangıcını)."""
         if not self.started:
-            F.UI_EMIT({"type": "assistant_start", "who": self.who})
-        F.UI_EMIT({"type": "assistant_end", "text": text, "who": self.who})
+            F.UI_EMIT({"type": "assistant_start", "who": self.who, **self.tag})
+        F.UI_EMIT({"type": "assistant_end", "text": text, "who": self.who, **self.tag})
 
     def flush(self):
         """Model cevabı bittiğinde tamponda kalan yarım cümleyi işler."""
@@ -157,7 +159,7 @@ class ReplyStream:
             sentence = with_efendim(sentence.lstrip(), self.address)
             self.started = True
             getattr(F, "FIRST_TOKEN", threading.Event()).set()
-            F.UI_EMIT({"type": "assistant_start", "who": self.who})
+            F.UI_EMIT({"type": "assistant_start", "who": self.who, **self.tag})
         elif self.address != "Efendim":
             sentence = OWNER_WORD.sub(self.address, sentence)
         print(sentence, end="", flush=True)
@@ -566,12 +568,12 @@ def _run_call(call, messages, person, mouse_mode, live=True):
     return fn, result, status, raw, ms
 
 
-def respond(user, messages, speaker=None, person=None):
+def respond(user, messages, speaker=None, person=None, brain=None):
     """Tur profili (perf.py) ile sarılmış asıl tur: her aşamanın süresi kaydedilir, ölçüm hiçbir zaman turu bozmaz."""
     perf.begin("kişi" if person else "sahip", user)
     kind = "model"
     try:
-        return _respond(user, messages, speaker, person)
+        return _respond(user, messages, speaker, person, brain)
     except Stopped:
         kind = "durduruldu"
         raise
@@ -582,10 +584,13 @@ def respond(user, messages, speaker=None, person=None):
         perf.end(kind)
 
 
-def _respond(user, messages, speaker=None, person=None):
+def _respond(user, messages, speaker=None, person=None, brain=None):
     """Kullanıcı mesajını geçmişe ekler, model + araç döngüsünü çalıştırır, temiz cevabı döndürür.
     person: sahip değil tanıştırılmış biri konuşuyor (people() kaydı): hitap onunki, yan yuva (sohbet yuvası sahibin
-    istem önbelleğini tutar), araçlar seviyesine göre süzülür ve her çağrı önce check_call'dan geçer."""
+    istem önbelleğini tutar), araçlar seviyesine göre süzülür ve her çağrı önce check_call'dan geçer.
+    brain="claude": model adımını yerel beyin yerine claudebrain yapar (yalnız sahip); döngünün kalanı
+    (araçlar, onaylar, güvenilmez içerik kuralı, Durdur) aynıdır."""
+    claude = brain == "claude" and not person
     _refresh_system_skills(messages, user, person)
     address = person["address"] if person else "Efendim"
     # 1-2. seviyenin araç seti zaten küçük: yönlendirme sadece sahip ve 3. seviye için
@@ -619,7 +624,7 @@ def _respond(user, messages, speaker=None, person=None):
     overflowed = claimed = restarted = False
     called = set()  # bu turda çağrılan araçlar
     retries = 0
-    stream = ReplyStream(speaker, address, who=person["name"] if person else None)
+    stream = ReplyStream(speaker, address, who=person["name"] if person else None, brain="claude" if claude else None)
     turn_start = len(messages)
     TURN[0] = messages[-1]
     F.TURN_CLICKS.clear()
@@ -634,7 +639,7 @@ def _respond(user, messages, speaker=None, person=None):
         if think:
             print("(düşünüyor...)", end="\r", flush=True)
         t_prep = time.monotonic()
-        fit_context(messages, specs)
+        fit_context(messages, specs, high=max(F.CTX - F.GEN_RESERVE, claudebrain.CONTEXT) if claude else None)
         prep_ms = (time.monotonic() - t_prep) * 1000
         # Adım sınırı: testte model doğru düğmeye bastığını anlamayıp aynı tıklamayı sonsuza dek tekrarladı
         base_steps = eprof.get("step_limit", MAX_STEPS) if MAX_STEPS == 15 else MAX_STEPS
@@ -650,9 +655,22 @@ def _respond(user, messages, speaker=None, person=None):
                 first_tok[0] = time.monotonic()
             _feed(text)
         try:
-            msg = F.chat_once(F.MODEL, messages, tools, think=False if not F.THINK else think, on_text=feed,
-                            slot=F.SIDE_SLOT if person else F.CHAT_SLOT)
-            perf.llm(t_llm, first_tok[0], getattr(F, "STATS", None), prep_ms)
+            if claude:
+                msg = claudebrain.chat(messages, tools, on_text=feed, on_think=F.ON_THINK, cancelled=CANCEL.is_set,
+                                       effort=effort_key)
+            else:
+                msg = F.chat_once(F.MODEL, messages, tools, think=False if not F.THINK else think, on_text=feed,
+                                  slot=F.SIDE_SLOT if person else F.CHAT_SLOT)
+            perf.llm(t_llm, first_tok[0], None if claude else getattr(F, "STATS", None), prep_ms)
+        except claudebrain.ClaudeError as e:  # kurulu değil / giriş yok / sınır doldu...: yerel modele gizlice düşülmez
+            err = f"{address}, {e}"
+            print(("\n" if stream.started else "") + f"FRIDAY: {err}\n")
+            stream.tag = {}  # bu cümle Claude'un değil FRIDAY'in
+            stream.ui_end(err)
+            if speaker:
+                speaker.say(str(e).split(". ")[0].replace("`", "") + ".")
+            drop_turn(messages)
+            return err
         except OSError as e:
             body = ""
             if isinstance(e, urllib.error.HTTPError):
