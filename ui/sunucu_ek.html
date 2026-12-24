@@ -1,0 +1,61 @@
+<!-- Sunucu modu eki (sunucu.py sayfaya koyar): mikrofon ve ses telefonun kendi tarayıcısından (Chrome). -->
+<style>
+/* bilgisayara ait düğmeler sunucuda yok */
+.brain-row,.qg-media,.qg-vol,#qMailBtn,#hubBtn,#innerBtn,#attachBtn,#hudEditBtn,#hudDrawerBtn,#codeModeToggle,.hint{display:none!important}
+</style>
+<script>
+(() => {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let konusma = false, rec = null;   // konusma: mikrofonla başlayan karşılıklı konuşma sürüyor
+  const dugme = () => document.getElementById('micBtn');
+  const isaret = (on) => dugme().setAttribute('aria-pressed', String(on));
+  function bitir() { konusma = false; isaret(false); if (rec) rec.abort(); if (window.speechSynthesis) speechSynthesis.cancel(); }
+  function dinle() {
+    rec = new SR();
+    rec.lang = 'tr-TR';
+    let metin = '';
+    rec.onresult = (e) => { metin = e.results[e.results.length - 1][0].transcript.trim(); };
+    rec.onerror = (e) => {
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') alert('Mikrofon izni gerekiyor: adres çubuğundaki simgeden mikrofona izin ver.');
+    };
+    rec.onend = () => {
+      rec = null;
+      isaret(false);
+      if (!konusma) return;
+      if (!metin) { konusma = false; return; }   // ses gelmedi: konuşma biter
+      const kutu = document.getElementById('input');
+      kutu.value = metin;
+      kutu.dispatchEvent(new Event('input', { bubbles: true }));
+      document.getElementById('sendBtn').click();
+    };
+    isaret(true);
+    rec.start();
+  }
+  function oku(metin) {
+    if (!window.speechSynthesis) { konusma = false; return; }
+    const s = new SpeechSynthesisUtterance(metin.replace(/```[\s\S]*?```/g, ' Kodu ekrana yazdım. ').replace(/https?:\/\/\S+/g, '').replace(/[*_#`]/g, '').slice(0, 900));
+    s.lang = 'tr-TR';
+    s.onend = () => { if (konusma) dinle(); };
+    speechSynthesis.speak(s);
+  }
+  // Cevap olayını sayfanın kendi bağlantısından dinler; yalnız mikrofonla sorulana sesli cevap verir
+  const ES = window.EventSource;
+  window.EventSource = class extends ES {
+    constructor(...a) {
+      super(...a);
+      this.addEventListener('message', (e) => {
+        if (!konusma) return;
+        try { const o = JSON.parse(e.data); if (o.type === 'assistant_end') oku(o.text || ''); } catch (_) { /* yoksay */ }
+      });
+    }
+  };
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest || !e.target.closest('#micBtn')) return;
+    e.stopImmediatePropagation();   // PC'nin mikrofonunu açan asıl düğme işlevi burada çalışmaz
+    e.preventDefault();
+    if (!SR) { alert('Bu tarayıcı sesle yazmayı desteklemiyor. Chrome ile aç ya da klavyendeki mikrofonu kullan.'); return; }
+    if (konusma) bitir(); else { konusma = true; dinle(); }
+  }, true);
+  document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('#stopBtn')) bitir(); }, true);
+})();
+</script>

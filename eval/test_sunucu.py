@@ -1,0 +1,263 @@
+"""Sunucu modu (sunucu.py) testleri. Ayrı süreçte koşar: sunucu modu friday modülünü değiştirir, öbür testleri bozmasın.
+Gerçek Claude yok: sahte bir `claude` programı gelen konuşmaya göre cevap yazar."""
+import http.client
+import json
+import os
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+import textwrap
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+KOK = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(KOK))
+AD = "friday-sunucu.tailtest.ts.net"
+
+SAHTE = r'''
+import json, re, sys
+if sys.argv[1:3] == ["auth", "status"]:
+    print(json.dumps({"loggedIn": True, "authMethod": "oauth_token"})); sys.exit()
+sistem = open(sys.argv[sys.argv.index("--system-prompt-file") + 1], encoding="utf-8").read()
+istem = sys.stdin.read()
+son = [json.loads(x) for x in istem.splitlines() if x.startswith("{")][-1]
+ac = re.search(r"<(arac-\w+)>", sistem)
+def arac(ad, **arg):
+    return "<%s>%s</%s>" % (ac[1], json.dumps({"name": ad, "arguments": arg}), ac[1])
+if son["rol"] == "arac":
+    metin = "Efendim, sonuç: " + son["sonuc"][:300]
+elif "KABUK" in son["metin"]:
+    metin = arac("run_shell", command="id")
+elif "HATIRLA" in son["metin"]:
+    metin = arac("remember", fact="Kullanıcı çayı şekersiz içer.")
+elif "ICAG" in son["metin"]:
+    metin = arac("read_url", url="http://169.254.169.254/opc/v2/instance/")
+elif "SISTEM" in son["metin"]:
+    metin = "Efendim, " + ("sunucu kopyası. " if "server copy" in sistem else "YANLIŞ. ") + ("cay" if "şekersiz" in sistem else "")
+else:
+    metin = "Efendim, merhaba."
+print(json.dumps({"type": "system", "subtype": "init", "tools": [], "mcp_servers": []}))
+print(json.dumps({"type": "stream_event", "event": {"delta": {"type": "text_delta", "text": metin}}}))
+print(json.dumps({"type": "result", "result": metin}))
+'''
+
+
+@unittest.skipIf(sys.platform == "win32", "sunucu modu yalnız Linux")
+class Sunucu(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.dizin = tempfile.TemporaryDirectory()
+        d = Path(cls.dizin.name)
+        (d / "sahte.py").write_text(SAHTE, encoding="utf-8")
+        exe = d / "claude"
+        exe.write_text(f'#!/bin/sh\nexec "{sys.executable}" -X utf8 "{d / "sahte.py"}" "$@"\n', encoding="utf-8")
+        exe.chmod(0o755)
+        cls.env = {"PATH": os.environ.get("PATH", ""), "HOME": str(d), "FRIDAY_CLAUDE": str(exe), "PYTHONUTF8": "1",
+                   "FRIDAY_SUNUCU_VERI": str(d / "veri"), "FRIDAY_REMOTE_HOSTS": AD}
+        cls.p = subprocess.Popen(
+            [sys.executable, "-c", "import sunucu, threading; s = sunucu.baslat(ports=[0]); "
+                                   "print('PORT', sunucu.ui._port, sunucu.ui._token, flush=True); threading.Event().wait()"],
+            cwd=KOK, env=cls.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8")
+        cls.cikti = []
+        for satir in cls.p.stdout:
+            cls.cikti.append(satir)
+            if satir.startswith("PORT "):
+                _, port, cls.anahtar = satir.split()
+                cls.port = int(port)
+                break
+        else:
+            raise AssertionError("sunucu açılmadı:\n" + "".join(cls.cikti))
+        threading.Thread(target=lambda: cls.cikti.extend(cls.p.stdout), daemon=True).start()
+        cls.cerez = cls.giris()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.p.kill()
+        cls.p.wait()
+        cls.p.stdout.close()
+        cls.dizin.cleanup()
+
+    @classmethod
+    def istek(cls, yontem, yol, govde=None, cerez=None, anahtar=None, host=AD, **baslik):
+        c = http.client.HTTPConnection("127.0.0.1", cls.port, timeout=15)
+        h = {"Host": host, **{k.replace("_", "-"): v for k, v in baslik.items()}}
+        if anahtar:
+            h["X-Friday-Token"] = anahtar
+        if cerez:
+            h["Cookie"] = cerez
+        c.request(yontem, yol, json.dumps(govde) if govde is not None else None, h)
+        r = c.getresponse()
+        veri = r.read()
+        c.close()
+        return r.status, veri.decode("utf-8", "replace"), r.headers
+
+    @classmethod
+    def komut(cls, *arg):
+        return subprocess.run([sys.executable, "sunucu.py", *arg], cwd=KOK, env=cls.env, capture_output=True, text=True,
+                              encoding="utf-8", timeout=60).stdout
+
+    @classmethod
+    def giris(cls):
+        kod = re.search(r"(\d{4}) (\d{4})", cls.komut("kod"))
+        s, _, h = cls.istek("POST", "/api/cihaz", {"kod": kod[1] + " " + kod[2]}, anahtar=cls.anahtar)
+        assert s == 200, s
+        return h["Set-Cookie"].split(";")[0]
+
+    def sor(self, metin):
+        """Mesaj yollar, olay akışından cevabı bekler. Dönüş: (cevap, olay türleri)"""
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+        c.request("GET", f"/api/events?t={self.anahtar}", headers={"Host": AD, "Cookie": self.cerez})
+        r = c.getresponse()
+        self.assertEqual(r.status, 200)
+        r.fp.readline(), r.fp.readline()  # history
+        s, v, _ = self.istek("POST", "/api/send", {"text": metin, "brain": "friday"}, self.cerez, self.anahtar)
+        self.assertEqual(s, 200, v)
+        turler = []
+        try:
+            while True:
+                satir = r.fp.readline().decode("utf-8")
+                if not satir.startswith("data: "):
+                    continue
+                o = json.loads(satir[6:])
+                turler.append(o["type"])
+                if o["type"] == "assistant_end":
+                    return o["text"], turler
+        finally:
+            c.close()
+
+    # --- kapı ---
+    def test_kodsuz_cihaz_yalniz_giris_sayfasini_gorur(self):
+        s, v, _ = self.istek("GET", f"/?t={self.anahtar}")
+        self.assertEqual(s, 200)
+        self.assertIn("8 haneli", v)
+        self.assertNotIn("composer", v)
+        self.assertNotIn(self.anahtar, v)
+        for yontem, yol in (("GET", f"/api/events?t={self.anahtar}"), ("GET", f"/api/memory?t={self.anahtar}"),
+                            ("POST", "/api/send"), ("POST", "/api/action")):
+            s, _, _ = self.istek(yontem, yol, {"text": "x"} if yontem == "POST" else None, anahtar=self.anahtar)
+            self.assertEqual(s, 403, yol)
+
+    def test_cerez_anahtarsiz_yetmez(self):
+        self.assertEqual(self.istek("GET", "/api/memory", cerez=self.cerez)[0], 403)
+        self.assertEqual(self.istek("POST", "/api/send", {"text": "x"}, self.cerez)[0], 403)
+        self.assertEqual(self.istek("GET", f"/api/memory?t={self.anahtar}", cerez=self.cerez)[0], 200)
+
+    def test_yanlis_host_ve_baska_site(self):
+        self.assertEqual(self.istek("GET", "/", host="kotu.example")[0], 403)
+        s, _, _ = self.istek("POST", "/api/send", {"text": "x"}, self.cerez, self.anahtar, Origin="https://kotu.example")
+        self.assertEqual(s, 403)
+
+    def test_kod_tek_kullanimlik_ve_bes_deneme(self):
+        kod = "".join(re.search(r"(\d{4}) (\d{4})", self.komut("kod")).groups())
+        yanlis = f"{(int(kod) + 1) % 10 ** 8:08d}"
+        self.assertEqual(self.istek("POST", "/api/cihaz", {"kod": kod})[0], 403)  # anahtarsız deneme hak yakmaz
+        for _ in range(5):
+            self.assertEqual(self.istek("POST", "/api/cihaz", {"kod": yanlis}, anahtar=self.anahtar)[0], 403)
+        self.assertEqual(self.istek("POST", "/api/cihaz", {"kod": kod}, anahtar=self.anahtar)[0], 403)
+        kod = "".join(re.search(r"(\d{4}) (\d{4})", self.komut("kod")).groups())
+        s, _, h = self.istek("POST", "/api/cihaz", {"kod": kod}, anahtar=self.anahtar)
+        self.assertEqual(s, 200)
+        for b in ("Secure", "HttpOnly", "SameSite=Lax", "__Host-"):
+            self.assertIn(b, h["Set-Cookie"])
+        self.assertEqual(self.istek("POST", "/api/cihaz", {"kod": kod}, anahtar=self.anahtar)[0], 403)
+
+    def test_bozuk_giris_istekleri(self):
+        for g in ([], {}, {"kod": None}, {"kod": "x" * 500}):
+            self.assertIn(self.istek("POST", "/api/cihaz", g, anahtar=self.anahtar)[0], (400, 403))
+
+    def test_silinen_cihaz_disarida_kalir_ve_akisi_kesilir(self):
+        cerez = self.giris()
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=20)
+        c.request("GET", f"/api/events?t={self.anahtar}", headers={"Host": AD, "Cookie": cerez})
+        r = c.getresponse()
+        no = max(int(x.split(".")[0]) for x in self.komut("cihazlar").splitlines())
+        self.assertIn("1 cihaz", self.komut("sil", str(no)))
+        self.assertEqual(self.istek("GET", f"/api/memory?t={self.anahtar}", cerez=cerez)[0], 403)
+        bitis = time.time() + 12
+        while r.fp.readline():
+            self.assertLess(time.time(), bitis, "akış kesilmedi")
+        c.close()
+
+    def test_sirlar_ozetli_ve_dosyalar_ozel(self):
+        veri = Path(self.env["FRIDAY_SUNUCU_VERI"])
+        self.assertNotIn(self.cerez.split("=", 1)[1], (veri / "cihazlar.json").read_text(encoding="utf-8"))
+        for p in veri.rglob("*"):
+            if p.is_file():
+                self.assertEqual(stat.S_IMODE(p.stat().st_mode) & 0o077, 0, p.name)
+
+    # --- PC'ye özel hiçbir şey açık değil ---
+    def test_pc_uclari_ve_islemleri_kapali(self):
+        for yontem, yol in (("POST", "/api/upload"), ("POST", "/api/mic"), ("POST", "/api/proposal"), ("POST", "/api/overhear"),
+                            ("POST", "/api/phone/call"), ("GET", f"/api/update/apk?t={self.anahtar}"),
+                            ("GET", f"/api/hud/system?t={self.anahtar}"), ("GET", f"/api/phone/poll?t={self.anahtar}&cid=a")):
+            self.assertEqual(self.istek(yontem, yol, {} if yontem == "POST" else None, self.cerez, self.anahtar)[0], 404, yol)
+        for ad in ("clipboard_get", "lock_pc", "open_app", "code_open", "mcp_add", "workflow_run", "phone_pair", "claude_enable",
+                   "snapshot_restore", "telegram_save"):
+            s, _, _ = self.istek("POST", "/api/action", {"action": ad, "args": {}}, self.cerez, self.anahtar)
+            self.assertEqual(s, 404, ad)
+        s, v, _ = self.istek("POST", "/api/action", {"action": "claude_status", "args": {}}, self.cerez, self.anahtar)
+        self.assertEqual(json.loads(v)["data"], {"route": "claude", "enabled": True})
+
+    def test_kabuk_araci_yok(self):
+        cevap, _ = self.sor("KABUK")
+        self.assertIn("Bilinmeyen araç", cevap)
+        self.assertNotIn("uid=", cevap)
+
+    def test_ic_ag_okunmaz(self):
+        self.assertIn("iç ağ", self.sor("ICAG")[0])
+
+    # --- sohbet ---
+    def test_cevap_claudedan_ve_hafiza(self):
+        self.assertEqual(self.sor("selam")[0], "Efendim, merhaba.")
+        self.assertIn("Kaydedildi", self.sor("HATIRLA")[0])
+        s, v, _ = self.istek("GET", f"/api/memory?t={self.anahtar}", cerez=self.cerez)
+        self.assertIn("şekersiz", v)
+        self.assertIn("sunucu kopyası", self.sor("SISTEM")[0])
+
+    def test_saat_modelsiz(self):
+        self.assertRegex(self.sor("saat kaç")[0], r"saat \d\d:\d\d")
+
+    def test_sayfa_girisli_cihaza_ekle_gelir(self):
+        s, v, _ = self.istek("GET", f"/?t={self.anahtar}", cerez=self.cerez)
+        self.assertIn('id="composer"', v)
+        self.assertIn("webkitSpeechRecognition", v)
+        self.assertNotIn(self.anahtar, v)
+
+
+@unittest.skipIf(sys.platform == "win32", "sunucu modu yalnız Linux")
+class Adres(unittest.TestCase):
+    def test_dis_adres(self):
+        import sunucu
+
+        def coz(ip):
+            return mock.patch.object(sunucu.socket, "getaddrinfo", return_value=[(2, 1, 6, "", (ip, 443))])
+        for ip in ("127.0.0.1", "169.254.169.254", "10.0.0.5", "100.100.100.100", "192.168.1.1", "::1", "::ffff:10.0.0.1",
+                   "fd00::1", "fe80::1%eth0", "0.0.0.0", "224.0.0.1"):
+            with coz(ip), self.assertRaises(ValueError, msg=ip):
+                sunucu._dis_adres("https://ornek.com/")
+        with coz("93.184.215.14"):
+            sunucu._dis_adres("https://ornek.com/")
+        for u in ("file:///etc/passwd", "ftp://x/", "https:///x"):
+            with self.assertRaises(ValueError):
+                sunucu._dis_adres(u)
+
+    def test_yonlendirme_de_denetlenir(self):
+        import sunucu
+        with self.assertRaises(ValueError):
+            sunucu._Yonlendirme().redirect_request(None, None, 302, "", {}, "http://127.0.0.1:8770/")
+
+
+class Dokunulmayan(unittest.TestCase):
+    def test_friday_sunucu_modunu_yuklemez(self):
+        for p in KOK.glob("*.py"):
+            if p.name != "sunucu.py":
+                self.assertNotRegex(p.read_text(encoding="utf-8"), r"(?m)^\s*(import|from) sunucu\b", p.name)
+
+
+if __name__ == "__main__":
+    unittest.main()
