@@ -3,6 +3,8 @@
 Bilgisayar kapalıyken telefondan yazdığında ya da konuştuğunda cevabı Claude'dan, kendi aboneliğinden veren küçük FRIDAY.
 Oracle'ın ücretsiz Arm sunucusu (Ubuntu 24.04) için yazıldı; Ubuntu 24.04 olan her sunucuda çalışır.
 
+**Sunucuda başka bir site de çalışıyorsa** bu tarifi değil [PAYLASIMLI_SUNUCU.md](PAYLASIMLI_SUNUCU.md) tarifini kullan.
+
 **Sunucudaki FRIDAY'de olan:** sohbet, internette arama, sayfa okuma, kendi hafızası, hedefler, saat, döviz, hava, namaz
 vakti; telefonun mikrofonuyla konuşma (Chrome).
 **Olmayan:** bilgisayarı ve dosyaları yönetme, komut çalıştırma, ekran, kamera, müzik, mail, takvim, hatırlatma.
@@ -13,8 +15,9 @@ Bunlar bilgisayardaki FRIDAY'de. İki FRIDAY'in hafızası ayrıdır.
 **Compute > Instances > Create instance**:
 
 1. **Image:** Change image > Canonical Ubuntu 24.04 (Arm / aarch64, adında "Minimal" olmayan).
-2. **Shape:** Change shape > Ampere > VM.Standard.A1.Flex. **1 OCPU ve 2 GB bellek** yaz. Fazlasını seçme: ücretsiz sınır
-   2 OCPU ve 12 GB, ama az kullanılan büyük sunucuyu Oracle "boşta" sayıp geri alabiliyor (aşağıda).
+2. **Shape:** Change shape > Ampere > VM.Standard.A1.Flex. **1 OCPU ve 4 GB bellek** yaz: Claude Code
+   en az 4 GB istiyor. Ücretsiz sınır 2 OCPU ve 12 GB, ama az kullanılan büyük sunucuyu Oracle "boşta" sayıp geri
+   alabiliyor (aşağıda).
 3. **Networking:** Create new virtual cloud network, public subnet, "Automatically assign public IPv4 address" işaretli.
 4. **SSH keys:** Generate a key pair for me > **Save private key**. Dosyayı sakla, kimseye verme.
 5. **Boot volume** olduğu gibi kalsın. **Create**.
@@ -90,9 +93,8 @@ Açılınca adresi bilen herkes giriş sayfasını görebilir ama içeri giremez
 ## Oracle'ın geri alma kuralı
 
 Oracle, 7 gün boyunca işlemci, ağ ve bellek kullanımının **üçü birden** %20'nin altındaysa ücretsiz sunucuyu geri
-alabileceğini yazıyor. Küçük sunucu (2 GB) seçmenin nedeni bu: sistem ve FRIDAY belleğin %20'sini kendiliğinden geçmeli.
-İlk hafta sunucunun **Metrics** sayfasındaki Memory Utilization'a bak. %20'nin altındaysa belleği 1 GB'a düşür. Boşa yük
-üretme. Ücretli plana (Pay As You Go) geçmek bir güvence değil: Oracle'ın sayfası bunun geri almayı kaldırdığını yazmıyor
+alabileceğini yazıyor. Büyük sunucu seçmemenin nedeni bu. İlk hafta sunucunun **Metrics** sayfasındaki Memory
+Utilization'a bak. Boşa yük üretme. Ücretli plana (Pay As You Go) geçmek bir güvence değil: Oracle'ın sayfası bunun geri almayı kaldırdığını yazmıyor
 ve o planda sınırı aşan kullanım karta yansır.
 
 Oracle ayrıca 30 gün hiç kullanılmayan hesabı kapatabileceğini yazıyor: ayda bir Oracle hesabına gir.

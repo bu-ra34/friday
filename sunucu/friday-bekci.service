@@ -1,0 +1,37 @@
+[Unit]
+Description=FRIDAY bekçisi (site zorlanınca FRIDAY'i durdurur)
+After=network.target docker.service nginx.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+ExecStart=/usr/bin/python3 -I -X utf8 /opt/friday-bekci/bekci.py izle
+Restart=always
+RestartSec=10
+# takılırsa systemd yeniden başlatır; o sırada FRIDAY kapalı kalır
+WatchdogSec=60
+RuntimeDirectory=friday-bekci
+UMask=0077
+
+# bekçinin kendisi de siteye yük olmasın
+MemoryMax=64M
+MemorySwapMax=0
+CPUQuota=10%
+TasksMax=8
+
+# siteyi ve kendi dosyasını okur, systemd'ye "başlat/durdur" der; başka bir şey yapamaz
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target
