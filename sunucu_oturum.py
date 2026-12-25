@@ -17,6 +17,8 @@ import shutil
 import uuid
 from pathlib import Path
 
+import sunucu_ekler
+
 # Pencere en az 100 bin olabiliyor; 20 bini cevaba ayrılıyor, kalan 80 binin %62'si = 49,6 bin (Claude Code 2.1.358'de denendi)
 ORTAM = {"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "100000", "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "62"}
 SON_TUR = 6          # yeni oturuma olduğu gibi aktarılan son konuşma sayısı
@@ -157,9 +159,14 @@ class Oturumlar:
             s = {"rows": self._yeni_satirlar(t), "args": ("--resume", t["sid"], "--resume-session-at", t["uuid"])}
         else:
             s = {"rows": self.baslangic(messages), "args": ("--session-id", t["sid"])}
+        s["ekler"] = sunucu_ekler.bloklar(s["rows"])
         son = messages[-1]
         t["tamam"] = False
-        msg = self.asil_chat(messages, tools, session=s, **kw)
+        try:
+            msg = self.asil_chat(messages, tools, session=s, **kw)
+        finally:
+            if s["ekler"]:  # Claude Code gönderilen resmin bir kopyasını geçici klasöre yazar; asıl kopya oturum dosyasında
+                shutil.rmtree(os.environ.get("CLAUDE_CODE_TMPDIR") or "", ignore_errors=True)
         if s.get("uuid"):
             t.update(uuid=s["uuid"], model=s.get("model"), nesne=[son, msg], ham=t["ham"] + (msg.get("content") or ""), tamam=True)
         return msg

@@ -316,6 +316,7 @@ class WhatsAppSpec(unittest.TestCase):
         self.assertNotIn("android:packageNames", cfg)  # tüm uygulamalar (ekran kontrolü)
         self.assertIn('android:canPerformGestures="true"', cfg)
         self.assertIn("flagReportViewIds", cfg)
+        self.assertIn('android:canTakeScreenshot="true"', cfg)
 
 
 class ScreenControl(unittest.TestCase):
@@ -357,8 +358,8 @@ class ScreenControl(unittest.TestCase):
         self.assertGreaterEqual(ui.PHONE_SLOW["whatsapp"], 20)
         ui._phone_wait["x"] = [threading.Event(), None]
         try:
-            ui.phone_result("x", "a" * 5000)
-            self.assertEqual(len(ui._phone_wait["x"][1]), 4000)  # ~3000 karakterlik ekran dökümü kesilmez
+            ui.phone_result("x", "a" * 9000)
+            self.assertEqual(len(ui._phone_wait["x"][1]), 7000)  # ~6000 karakterlik ekran dökümü kesilmez
         finally:
             ui._phone_wait.pop("x", None)
 
@@ -382,7 +383,7 @@ class ScreenControl(unittest.TestCase):
         self.assertEqual(pa.count("Kısıtlanmış ayarlara izin ver"), 1)  # tek talimat metni, whatsapp ve ekran ortak
         for frag in ("ACTION_SET_TEXT", "ACTION_CLICK", "dispatchGesture", "GLOBAL_ACTION_BACK", "GLOBAL_ACTION_HOME",
                      "GLOBAL_ACTION_RECENTS", "ACTION_SCROLL_FORWARD", "ACTION_SCROLL_BACKWARD", "getViewIdResourceName",
-                     "SystemClock.sleep(700)", "screen(15,", "3000"):
+                     "SystemClock.sleep(700)", "screen(15,", "6000", "AsistanActivity.hide(true)", "AsistanActivity.stepAside()"):
             self.assertIn(frag, fa + pa, frag)
         # pasif kalır: olay işleyici bekleyen gönderim yoksa hemen döner
         self.assertIn("if (latch == null || SystemClock.elapsedRealtime() > pendingUntil) return;", fa)
@@ -407,7 +408,7 @@ class Versions(unittest.TestCase):
     def test_single_source_of_truth(self):
         self.assertEqual(version.VERSION, "1.1")
         gradle = (BASE / "packaging" / "android" / "app" / "build.gradle").read_text(encoding="utf-8")
-        self.assertIn("versionCode 17 ", gradle)
+        self.assertIn("versionCode 19 ", gradle)
         self.assertIn("version.py", gradle)
 
     def test_compare(self):

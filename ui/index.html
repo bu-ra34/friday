@@ -2654,6 +2654,8 @@ const Orb = (() => {
   let lvIn = 0, lvAt = -1e9, L = 0, Ls = 0;
   let T = 0, clock = 0, last = 0, lastDraw = 0, raf = 0, W = 0, H = 0, dpr = 1;
   let focused = typeof document.hasFocus === 'function' ? document.hasFocus() : true;
+  // Telefon (ui/sunucu_ek.html): kürenin yerini sayfa söyler, çizim ekranın tam çözünürlüğündedir, küre görünmüyorsa durur
+  let tel = null, ofs = 0, kaba = false, araMs = 16;
 
   const parts = [];
   for (let i = 0; i < 26; i++) {
@@ -2667,8 +2669,26 @@ const Orb = (() => {
   }
   const hsla = (hh, s, l, a) => 'hsla(' + hh.toFixed(1) + ',' + Math.max(0, s).toFixed(1) + '%,' + l.toFixed(1) + '%,' + Math.max(0, Math.min(1, a)).toFixed(3) + ')';
 
+  const yer = () => {
+    const y = tel && tel.yer();
+    if (y) return y;
+    const r = anchor.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height };
+  };
   function resize(expanding) {
-    dpr = Math.min(window.devicePixelRatio || 1, 1.25);
+    if (tel) {
+      const r = tel.enBuyuk() || Math.min(anchor.offsetHeight * 0.32, anchor.offsetWidth * 0.25);
+      const w = window.innerWidth, h = Math.ceil(Math.max(120, r * 6.5)), d = Math.min(window.devicePixelRatio || 1, kaba ? 2 : 3);
+      if (w !== W || h !== H || d !== dpr) {
+        W = w; H = h; dpr = d;
+        cv.style.height = H + 'px';
+        cv.width = Math.max(1, Math.round(W * dpr));
+        cv.height = Math.max(1, Math.round(H * dpr));
+      }
+      if (!raf) draw();
+      return;
+    }
+    dpr = Math.min(window.devicePixelRatio || 1, window.fridayMobil && window.innerHeight <= 560 ? 3 : 1.25);
     W = window.innerWidth;
     const sr = stageEl ? stageEl.getBoundingClientRect() : null;
     const targetBottom = Math.max(sr ? sr.bottom : 320, expanding && el.probe ? el.probe.offsetHeight : 0);
@@ -2715,12 +2735,18 @@ const Orb = (() => {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.globalCompositeOperation = 'source-over';
     ctx.clearRect(0, 0, W, H);
-    const rect = anchor.getBoundingClientRect();
-    if (rect.height < 8 || rect.width < 8) return;
+    const rect = yer();
+    if (rect.h < 8 || rect.w < 8) return;
 
     const rm = reduce ? 0.45 : 1;
-    const cx = rect.left + rect.width / 2, cy = rect.top + rect.height / 2;
-    let R = Math.min(rect.height * 0.32, rect.width * 0.25);
+    const cx = rect.x;
+    let cy = rect.y;
+    if (tel) {  // tuval yalnız kürenin çevresi kadar: küreyle birlikte kayar
+      const o = Math.round(cy - H / 2);
+      if (o !== ofs) { ofs = o; cv.style.transform = 'translateY(' + o + 'px)'; }
+      cy -= o;
+    }
+    let R = Math.min(rect.h * 0.32, rect.w * 0.25);
     R *= 1 + 0.018 * Math.sin(clock * 1.35) * (1 - 0.5 * cur.talk);
     R *= 1 + (0.09 * cur.talk + 0.04 * cur.ripple) * Ls * rm;
     const glow = (cur.glow + Ls * (0.85 * cur.talk + 0.5 * cur.ripple)) * (0.4 + 0.6 * online);
@@ -2731,7 +2757,7 @@ const Orb = (() => {
 
     // 1. Volumetric Holographic Halo
     ctx.globalCompositeOperation = 'lighter';
-    const HR = R * (2.8 + 0.7 * Math.min(1.5, glow));
+    const HR = Math.min(R * (2.8 + 0.7 * Math.min(1.5, glow)), tel ? H / 2 : Infinity);
     let g = ctx.createRadialGradient(cx, cy, R * 0.4, cx, cy, HR);
     g.addColorStop(0, hsla(h1, 95 * sat, 64, 0.44 * glow));
     g.addColorStop(0.14, hsla(h1, 90 * sat, 58, 0.22 * glow));
@@ -2937,12 +2963,19 @@ const Orb = (() => {
   }
 
   function frame(now) {
+    if (tel && !tel.gorunur()) { raf = 0; return; }
     if (!focused && stateName === 'idle' && Math.abs(cur.talk) < 0.02 && Math.abs(cur.ripple) < 0.02 && Math.abs(cur.think) < 0.02) {
       raf = 0;
       return;
     }
     raf = requestAnimationFrame(frame);
-    const minMs = stateName === 'idle' ? 50 : 28;
+    const kayan = tel && tel.kayiyor();
+    const minMs = kayan ? 0 : stateName === 'idle' ? 50 : 28;
+    if (tel && last && !kayan) {  // telefon yetişemiyorsa çözünürlük bir kez iner
+      araMs += (Math.min(200, now - (frame.on || now)) - araMs) * 0.05;
+      if (!kaba && araMs > 45) { kaba = true; resize(false); }
+    }
+    frame.on = now;
     if (lastDraw && now - lastDraw < minMs) return;
     lastDraw = now;
     const dt = Math.min(0.06, Math.max(0.001, (now - last) / 1000));
@@ -2963,9 +2996,9 @@ const Orb = (() => {
     draw();
   }
   function start() {
-    if (!raf && !document.hidden) {
+    if (!raf && !document.hidden && !(tel && !tel.gorunur())) {
       last = performance.now();
-      lastDraw = 0;
+      lastDraw = frame.on = 0;
       raf = requestAnimationFrame(frame);
     }
   }
@@ -2991,6 +3024,8 @@ const Orb = (() => {
     level(v) { lvIn = Math.max(0, Math.min(1, v)); lvAt = performance.now(); start(); },
     setOnline(v) { onlineT = v ? 1 : 0; if (!raf) draw(); },
     resize(expanding) { resize(expanding); },
+    telefon(o) { tel = o; focused = true; if (!o) { ofs = 0; cv.style.transform = ''; } resize(false); start(); },
+    uyan() { start(); },
   };
 })();
 
@@ -3087,7 +3122,9 @@ function setTelemetry(ev) {
 /* =====================================================================
    UI state
    ===================================================================== */
-const STATUS = { idle: 'HAZIR // ÇEVRİMİÇİ', listening: 'DİNLİYORUM…', thinking: 'ANALİZ EDİLİYOR…', speaking: 'YANITLIYOR…' };
+const STATUS = window.fridayMobil && matchMedia('(max-width: 560px)').matches
+  ? { idle: 'Hazır', listening: 'Dinliyorum…', thinking: 'Düşünüyorum…', speaking: 'Yanıtlıyorum…', yok: 'Bağlantı yok', baglan: 'Bağlanıyor…', is: ' çalışıyor' }
+  : { idle: 'HAZIR // ÇEVRİMİÇİ', listening: 'DİNLİYORUM…', thinking: 'ANALİZ EDİLİYOR…', speaking: 'YANITLIYOR…', yok: 'BAĞLANTI YOK', baglan: 'BAĞLANIYOR…', is: ' ÇALIŞIYOR' };
 const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'ultra'];
 const EFFORT_META = {
   low:    { name: 'Hızlı',       label: 'Hızlı',       sub: 'Kısa sürede cevap verir' },
@@ -3233,9 +3270,9 @@ function updateStatus() {
   const online = DEMO || ui.conn === 'open';
   const running = runningTools();
   if (!online) {
-    el.statusText.textContent = ui.conn === 'down' ? 'BAĞLANTI YOK' : 'BAĞLANIYOR…';
+    el.statusText.textContent = ui.conn === 'down' ? STATUS.yok : STATUS.baglan;
   } else if (running.length) {
-    el.statusText.replaceChildren(h('code', null, running[running.length - 1].name), document.createTextNode(' ÇALIŞIYOR'));
+    el.statusText.replaceChildren(h('code', null, running[running.length - 1].name), document.createTextNode(STATUS.is));
   } else {
     el.statusText.textContent = STATUS[ui.state];
   }
@@ -3244,7 +3281,7 @@ function updateStatus() {
 
 function updateControls() {
   const online = DEMO || ui.conn === 'open';
-  el.send.disabled = !online || ui.sending || !el.input.value.trim();
+  el.send.disabled = !online || ui.sending || !(el.input.value.trim() || pendingAttachments.some((a) => a.marker));
   el.mic.disabled = !online;
   const listening = ui.state === 'listening';
   el.mic.setAttribute('aria-pressed', String(listening));
@@ -3324,6 +3361,7 @@ function addUser(m, isStatic) {
   meta.append(src);
   const b = h('div', 'bubble');
   b.textContent = String(m.text == null ? '' : m.text);
+  if (window.fridayMobil) window.fridayMobil.balon(b, b.textContent);
   wrap.append(meta, b);
   el.thread.append(wrap);
 }
@@ -4411,9 +4449,12 @@ function renderAttachments() {
   el.attachStrip.hidden = !pendingAttachments.length;
   pendingAttachments.forEach((att, idx) => {
     const chip = h('div', 'attach-chip');
-    const tag = att.kind === 'image'
+    const tag = att.marker
+      ? (att.kind === 'image' ? 'Fotoğraf' : att.pages ? att.pages + ' sayfa' : 'Belge')
+      : att.kind === 'image'
       ? 'Görsel'
       : (att.kind === 'audio' ? 'Ses Dökümü · ' + (att.chunks || 1) + ' parça' : 'RAG · ' + (att.chunks || 1) + ' parça');
+    if (att.marker && att.kind === 'image' && window.fridayMobil) chip.append(window.fridayMobil.kucuk(att.id, att.name));
     chip.append(h('span', null, att.name), h('small', null, tag));
     const rm = h('button', 'attach-x');
     rm.type = 'button';
@@ -4423,6 +4464,7 @@ function renderAttachments() {
     chip.append(rm);
     el.attachStrip.append(chip);
   });
+  updateControls();
 }
 
 async function uploadFile(file) {
@@ -4442,6 +4484,7 @@ async function uploadFile(file) {
     return;
   }
   if (ui.conn !== 'open') { toast('Bağlantı bekleniyor; dosya yüklenemedi.', 'error'); return; }
+  if (window.fridayMobil) file = await window.fridayMobil.kucult(file);
   const dataUrl = await new Promise((resolve, reject) => {
     const rd = new FileReader();
     rd.onload = () => resolve(String(rd.result || ''));
@@ -4465,7 +4508,7 @@ async function uploadFile(file) {
     }
     if (data.data) pendingAttachments.push(data.data);
     renderAttachments();
-    toast(data.message || ('Yüklendi: ' + file.name), 'notice');
+    if (!data.data || !data.data.marker) toast(data.message || ('Yüklendi: ' + file.name), 'notice');
   } catch (_) {
     toast('Dosya yüklenemedi.', 'error');
   }
@@ -4505,7 +4548,12 @@ document.addEventListener('drop', async (e) => {
 
 async function sendMessage(text) {
   text = str(text).trim();
-  if (!text || ui.sending) return false;
+  if (ui.sending) return false;
+  if (pendingAttachments.some((a) => a.marker)) {  // sunucu modu: ek mesajda kısa bir işaretle durur, dosya Claude'a gerçekten gider
+    text = [text, ...pendingAttachments.splice(0).map((a) => a.marker)].join('\n').trim();
+    renderAttachments();
+  }
+  if (!text) return false;
   if (pendingAttachments.length) {
     const ctxNotes = pendingAttachments.map((a) => (
       a.kind === 'image'
@@ -4529,7 +4577,7 @@ async function sendMessage(text) {
 }
 async function sendText() {
   const text = el.input.value.trim();
-  if (!text || ui.sending) return;
+  if ((!text && !pendingAttachments.some((a) => a.marker)) || ui.sending) return;
   if (!DEMO && ui.conn !== 'open') return;
   el.input.value = '';
   autosize(); updateControls();
@@ -8025,6 +8073,11 @@ async function updateCheck() {
   } catch (_) {}
 }
 
+if (window.fridayMobil) window.fridayMobil.basla({ icon, toast, h, send: sendMessage, action: apiAction, upload: uploadFile, bagli: () => ui.conn === 'open', token: TOKEN,
+  kure: Orb, durum: (s) => { Orb.setState(s || ui.state); el.body.dataset.state = s || ui.state; }, yerlesim: () => { autosize(); scheduleLayout(); Orb.resize(false); if (ui.stick) scrollBottom(); },
+  ayar: { yazi: FONT_STEPS, yaziNo: () => +$('fontBtn').dataset.i, yaziSec: (i) => applyFont(FONT_STEPS[i][0], true), acik: () => document.documentElement.dataset.mode === 'light',
+    acikSec: (v) => applyMode(v ? 'light' : 'dark', true), altin: () => el.body.dataset.theme === 'jarvis', altinSec: (v) => applyTheme(v ? 'jarvis' : 'friday', true),
+    ozen: EFFORT_LEVELS.map((k) => [k, EFFORT_META[k].name, EFFORT_META[k].sub]), ozenNe: () => ui.effort, ozenSec: (k) => el.body.querySelector('.ef-item[data-effort="' + k + '"]').click() } });
 HUD.init();
 if (DEMO) Demo.start();
 else { connect(); updateCheck(); if (Android) setInterval(phoneHello, 10000); }

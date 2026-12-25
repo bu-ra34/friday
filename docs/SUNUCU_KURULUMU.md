@@ -8,8 +8,7 @@ Oracle'ın ücretsiz Arm sunucusu (Ubuntu 24.04) için yazıldı; Ubuntu 24.04 o
 **Sunucudaki FRIDAY'de olan:** sohbet, internette arama, sayfa okuma, kendi hafızası, hedefler, rutinler, hatırlatma ve
 randevu (telefona bildirim), telefon işlemleri (alarm, uygulama, mesaj, arama reddetme), kendi 4 GB'lık alanında komut,
 Python, dosya, belge ve kod işleri; saat, döviz, hava, namaz vakti; telefonla konuşma.
-**İstersen eklenen:** Gmail ve Google Takvim (`credentials.json`, `google_token.json`), Spotify (`spotify_token.json`): bilgisayardaki
-dosyaları `/var/lib/friday` içine koy, sahibini `friday` yap, FRIDAY'i yeniden başlat.
+**İstersen eklenen:** Gmail ve Google Takvim (yalnız okur) ve Spotify. Nasıl: aşağıda "Mail, takvim ve müzik".
 **Olmayan (yalnız bilgisayarda):** ekran, kamera, pencere, fare, klavye, pano, bilgisayarın dosyaları, sesi ve medya tuşları,
 WhatsApp Desktop'tan sesli arama, yerel modeller (resim üretme ve düzenleme, görüntü anlama, yerel kodlayıcı), tarayıcı
 otomasyonu, yüz ve ses tanıma, toplantı dökümü, e-Fatura ve fatura kayıtları, beceriler, MCP eklentileri, iş akışları, Telegram,
@@ -86,6 +85,25 @@ sudo bash friday/sunucu/kur.sh kapat   # kapat
 Komut açmadan önce giriş kapısını dener. Tailscale ilk seferde bir onay adresi yazar; hesap sahibi onaylar. Açılınca adresi
 bulan biri anahtarsız yalnız boş bir "bulunamadı" görür. Girmek için uzun anahtar ve sunucuda üretilen kod birlikte gerekir;
 kod beş yanlış denemede ölür.
+
+## Mail, takvim ve müzik (isteğe bağlı)
+
+Bilgisayardaki FRIDAY klasöründe giriş dosyaları hazırlanır, `/var/lib/friday` içine konur. Dosyaların içi giriş anahtarıdır:
+ekrana yazdırma, sohbete yapıştırma, depoya koyma.
+
+- **Gmail ve Google Takvim:** `credentials.json` ve `google_token.json` kopyalanır; ikisi aynı anda iki yerde çalışır.
+- **Spotify:** bilgisayardaki dosya kopyalanmaz, çünkü Spotify her yenilemede yeni anahtar verir ve iki yerden biri düşer. Sunucu
+  için ayrı giriş yap (tarayıcı açılır): `python spotify.py --sunucu spotify_sunucu.json`, sonra sunucuya `spotify_token.json` adıyla koy.
+
+Sunucuda (root olarak) sahibi ve izni ayarla, yeniden başlat, dene:
+
+```bash
+cd /var/lib/friday && chown friday:friday credentials.json google_token.json spotify_token.json && chmod 600 credentials.json google_token.json spotify_token.json
+systemctl restart friday-sunucu && friday-sunucu kontrol
+```
+
+`kontrol` iki satırda "bağlı" yazar. Dosya konmazsa o özellik kapalı kalır, gerisi çalışır. Bağlantıyı kaldırmak için dosyayı sil ve
+yeniden başlat; Spotify'ın "Uygulamalar" ve Google'ın "Üçüncü taraf erişimi" sayfasından da kesilir.
 
 ## Koruma
 

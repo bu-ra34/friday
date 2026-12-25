@@ -618,6 +618,7 @@ def _mail_list(query, count):
             return {
                 "id": m["id"], "from": _clean_sender(frm), "from_raw": frm,
                 "subject": subj, "date": dt[:25], "snippet": snippet, "unread": "UNREAD" in labels,
+                "ts": int(msg.get("internalDate") or 0) // 1000,
             }
 
         if msgs:
