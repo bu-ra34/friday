@@ -21,11 +21,30 @@ sys.path.insert(0, str(KOK))
 AD = "friday-sunucu.tailtest.ts.net"
 
 SAHTE = r'''
-import json, re, sys
+import json, os, re, sys, uuid
+from pathlib import Path
 if sys.argv[1:3] == ["auth", "status"]:
     print(json.dumps({"loggedIn": True, "authMethod": "oauth_token"})); sys.exit()
 sistem = open(sys.argv[sys.argv.index("--system-prompt-file") + 1], encoding="utf-8").read()
 istem = sys.stdin.read()
+def bayrak(ad):
+    return sys.argv[sys.argv.index(ad) + 1] if ad in sys.argv else None
+ev = Path(os.environ["HOME"])
+with open(ev / "cagrilar.jsonl", "a", encoding="utf-8") as f:
+    f.write(json.dumps({"argv": sys.argv[1:], "istem": istem, "ortam": {k: v for k, v in os.environ.items() if "COMPACT" in k}}) + "\n")
+def bitir(hata):
+    print(json.dumps({"type": "result", "is_error": True, "errors": [hata]})); sys.exit(1)
+sid, kimlik = bayrak("--session-id") or bayrak("--resume"), str(uuid.uuid4())
+if sid:
+    dosya = ev / ".claude" / "projects" / re.sub("[^A-Za-z0-9]", "-", os.getcwd()) / (sid + ".jsonl")
+    if bayrak("--resume"):
+        if not dosya.exists() or "BOZUK" in dosya.read_text():
+            bitir("No conversation found with session ID: " + sid)
+        if bayrak("--resume-session-at") not in dosya.read_text():
+            bitir("No message found with message.uuid of: " + bayrak("--resume-session-at"))
+    dosya.parent.mkdir(parents=True, exist_ok=True)
+    with open(dosya, "a") as f:
+        f.write(json.dumps({"uuid": kimlik, "istem": istem}) + "\n")
 son = [json.loads(x) for x in istem.splitlines() if x.startswith("{")][-1]
 ac = re.search(r"<(arac-\w+)>", sistem)
 def arac(ad, **arg):
@@ -40,12 +59,17 @@ elif "HATIRLA" in son["metin"]:
     metin = arac("remember", fact="Kullanıcı çayı şekersiz içer.")
 elif "ICAG" in son["metin"]:
     metin = arac("read_url", url="http://169.254.169.254/opc/v2/instance/")
+elif "SINIR" in son["metin"]:
+    bitir("You've hit your session limit")
 elif "SISTEM" in son["metin"]:
     metin = "Efendim, " + ("sunucu kopyası. " if "server copy" in sistem else "YANLIŞ. ") + ("cay" if "şekersiz" in sistem else "")
 else:
     metin = "Efendim, merhaba."
-print(json.dumps({"type": "system", "subtype": "init", "tools": [], "mcp_servers": []}))
+model = "claude-opus-9" if "BASKA MODEL" in istem.splitlines()[-3] else bayrak("--model") or "hesabin-varsayilani"
+print(json.dumps({"type": "system", "subtype": "init", "tools": [], "mcp_servers": [], "model": bayrak("--model")}))
+print(json.dumps({"type": "stream_event", "event": {"type": "message_start", "message": {"model": model}}}))
 print(json.dumps({"type": "stream_event", "event": {"delta": {"type": "text_delta", "text": metin}}}))
+print(json.dumps({"type": "assistant", "uuid": kimlik, "message": {"model": model}}))
 print(json.dumps({"type": "result", "result": metin}))
 '''
 
@@ -324,6 +348,131 @@ class Sunucu(unittest.TestCase):
         self.assertIn("şekersiz", v)
         self.assertIn("sunucu kopyası", self.sor("SISTEM")[0])
 
+    # --- model ve sohbet başına Claude oturumu ---
+    @classmethod
+    def cagrilar(cls):
+        yol = Path(cls.dizin.name) / "cagrilar.jsonl"
+        return [json.loads(x) for x in yol.read_text(encoding="utf-8").splitlines()] if yol.exists() else []
+
+    def islem(self, ad, **arg):
+        for _ in range(50):  # cevap ekrana düştükten sonra tur birkaç ms daha sürer (409)
+            s, v, _ = self.istek("POST", "/api/action", {"action": ad, "args": arg}, self.cerez, self.anahtar)
+            if s != 409:
+                break
+            time.sleep(0.05)
+        self.assertEqual(s, 200, v)
+        return json.loads(v).get("data") or {}
+
+    def son(self, metin):
+        """Mesajı yollar; (cevap, Claude'a giden son çağrı) döner."""
+        cevap = self.sor(metin)[0]
+        c = self.cagrilar()[-1]
+        c["al"] = lambda b: c["argv"][c["argv"].index(b) + 1] if b in c["argv"] else None
+        return cevap, c
+
+    def oturum_dosyasi(self, sid):
+        return next((Path(self.dizin.name) / ".claude" / "projects").glob(f"*/{sid}.jsonl"), None)
+
+    def test_her_istek_sabit_modelle_ve_ozet_ayariyla(self):
+        self.sor("selam")
+        self.sor("ICAG")
+        for c in self.cagrilar():
+            self.assertEqual([c["argv"][i + 1] for i, a in enumerate(c["argv"]) if a == "--model"], ["claude-sonnet-5-6"])
+            self.assertNotIn("--fallback-model", c["argv"])
+            self.assertEqual(c["ortam"], {"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "100000", "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "62"})
+        self.assertIn("claude-sonnet-5-6 (son cevabı veren: claude-sonnet-5-6)", self.komut("kontrol"))
+
+    def test_baska_model_cevaplarsa_istek_kesilir(self):
+        cevap = self.sor("BASKA MODEL")[0]
+        self.assertIn("claude-opus-9", cevap)
+        self.assertNotIn("merhaba", cevap)
+        self.assertEqual(self.sor("selam")[0], "Efendim, merhaba.")
+
+    def test_her_sohbet_kendi_oturumunda(self):
+        self.islem("chat_new")
+        _, bir = self.son("elma konusu")
+        _, iki = self.son("devam edelim")
+        sid = bir["al"]("--session-id")
+        self.assertTrue(sid)
+        self.assertEqual(iki["al"]("--resume"), sid)
+        self.assertIn("devam edelim", iki["istem"])
+        self.assertNotIn("elma", iki["istem"])  # öncesi oturumda: yeniden gitmez
+        self.assertNotIn("--no-session-persistence", iki["argv"])
+        cid = self.islem("chat_list")["active_id"]
+        self.islem("chat_new")
+        _, uc = self.son("armut konusu")
+        self.assertNotEqual(uc["al"]("--session-id"), sid)
+        self.assertNotIn("elma", uc["istem"])
+        self.islem("chat_resume", id=cid)
+        _, dort = self.son("elmaya dönelim")
+        self.assertEqual(dort["al"]("--resume"), sid)
+        self.assertNotIn("armut", dort["istem"])
+        self.assertEqual(len([x for x in dort["istem"].splitlines() if x.startswith("{")]), 1)
+        dosya = self.oturum_dosyasi(sid)
+        self.assertTrue(dosya)
+        self.islem("chat_delete", id=cid)  # sohbet silinince oturum dosyası da gider
+        self.assertFalse(dosya.exists())
+        self.assertNotIn(sid, (Path(self.env["FRIDAY_SUNUCU_VERI"]) / "oturumlar.json").read_text())
+
+    def test_arac_adimlari_ayni_oturumda(self):
+        self.islem("chat_new")
+        self.son("selam")
+        n = len(self.cagrilar())
+        self.sor("ICAG")
+        c = self.cagrilar()[n:]
+        self.assertEqual(len(c), 2)
+        self.assertIn('"rol": "arac"', c[1]["istem"])
+        self.assertNotIn("ICAG", c[1]["istem"])
+        self.assertEqual(c[0]["argv"][c[0]["argv"].index("--resume") + 1], c[1]["argv"][c[1]["argv"].index("--resume") + 1])
+
+    def test_kayip_ve_bozuk_oturum_gecmisten_surer(self):
+        for boz in (lambda d: d.unlink(), lambda d: d.write_text("BOZUK")):
+            self.islem("chat_new")
+            _, bir = self.son("kiraz konusu")
+            self.son("ikinci soru")
+            self.islem("chat_list")
+            boz(self.oturum_dosyasi(bir["al"]("--session-id")))
+            cevap, uc = self.son("ucuncu soru")
+            self.assertEqual(cevap, "Efendim, merhaba.")
+            self.assertNotIn(uc["al"]("--session-id"), (None, bir["al"]("--session-id")))
+            for parca in ("kiraz konusu", "ikinci soru", "ucuncu soru"):
+                self.assertIn(parca, uc["istem"])
+            self.assertIsNone(self.oturum_dosyasi(bir["al"]("--session-id")))
+            self.assertEqual(self.son("dorduncu")[1]["al"]("--resume"), uc["al"]("--session-id"))
+
+    def test_yarim_kalan_tur_oturumdan_geri_alinir(self):
+        self.islem("chat_new")
+        self.son("selam")
+        _, iki = self.son("ikinci soru")
+        cevap, uc = self.son("SINIR")
+        self.assertIn("sınırınız doldu", cevap)
+        _, dort = self.son("tekrar")
+        self.assertEqual(dort["al"]("--resume"), iki["al"]("--resume"))
+        self.assertEqual(dort["al"]("--resume-session-at"), uc["al"]("--resume-session-at"))  # sınıra takılan istek kalmadı
+        self.assertNotIn("SINIR", dort["istem"])
+        self.islem("chat_new")
+        _, ilk = self.son("SINIR ilk")  # ilk turu yarıda kalan oturumun dosyası kalmaz
+        self.assertIsNone(self.oturum_dosyasi(ilk["al"]("--session-id")))
+
+    def test_yeni_oturuma_son_konusmalar_ve_ozet(self):
+        kod = textwrap.dedent("""
+            import json, sunucu
+            F = sunucu.yukle()
+            m = [{"role": "system", "content": "S"}]
+            for i in range(10):
+                m += [{"role": "user", "content": f"soru {i}"}, {"role": "tool", "tool_name": "x", "content": "z" * 9000},
+                      {"role": "assistant", "content": f"cevap {i}"}]
+            m.append({"role": "user", "content": "yeni soru"})
+            print("SONUC" + json.dumps(sunucu.oturumlar.baslangic(m)))
+        """)
+        cikti = subprocess.run([sys.executable, "-c", kod], cwd=KOK, capture_output=True, text=True, encoding="utf-8",
+                               env={**self.env, "FRIDAY_SUNUCU_VERI": str(Path(self.dizin.name) / "veri2")}, timeout=60)
+        m = json.loads(cikti.stdout.split("SONUC")[1])
+        self.assertTrue(m[0]["content"].startswith("(Önceki konuşma özeti:"))
+        self.assertIn("soru 3 -> F:cevap 3", m[0]["content"])
+        self.assertEqual([x["content"] for x in m if x["role"] == "user"][1:], [f"soru {i}" for i in range(4, 10)] + ["yeni soru"])
+        self.assertLessEqual(max(len(x["content"]) for x in m), 1500)
+
     def test_saat_modelsiz(self):
         self.assertRegex(self.sor("saat kaç")[0], r"saat \d\d:\d\d")
 
@@ -388,8 +537,8 @@ class Uygulama(unittest.TestCase):
 class Dokunulmayan(unittest.TestCase):
     def test_friday_sunucu_modunu_yuklemez(self):
         for p in KOK.glob("*.py"):
-            if p.name not in ("sunucu.py", "sunucu_arac.py"):
-                self.assertNotRegex(p.read_text(encoding="utf-8"), r"(?m)^\s*(import|from) sunucu\b", p.name)
+            if not p.name.startswith("sunucu"):
+                self.assertNotRegex(p.read_text(encoding="utf-8"), r"(?m)^\s*(import|from) sunucu", p.name)
 
 
 if __name__ == "__main__":

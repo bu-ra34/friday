@@ -42,6 +42,7 @@ CEREZ_OMRU = 180 * 86400
 KOD_SURE = 600   # sn
 KOD_HAK = 5      # yanlış deneme; dolunca kod ölür, yenisi sunucudan üretilir
 CIHAZ_EN_COK = 10
+MODEL = "claude-sonnet-5-6"  # sunucudaki her Claude isteği bununla gider; hesabın varsayılanına ya da başka modele düşmez
 
 # Bu süreçte çalışan araçlar. Komut / dosya araçları: sunucu_arac.ISCI (işçi kuruluysa eklenir)
 ARACLAR = {"remember", "recall", "who_what", "web_search", "read_url", "search_history",
@@ -131,6 +132,7 @@ def yetenekler(acik):
 F = None   # friday modülü (yukle)
 _telefon_asil = _arama_asil = None  # bridge.phone_do ve calls.handle'ın asılları
 ui = None  # ui modülü (yukle)
+oturumlar = None  # sohbet başına Claude oturumu (yukle)
 
 
 # --- dosyalar -----------------------------------------------------------------------------------------------------
@@ -557,6 +559,10 @@ def yukle():
         return cb.chat(messages, tools, on_text=on_text, on_think=on_think or (F.ON_THINK if on_text else None),
                        cancelled=F.CANCEL.is_set, effort="low")
     F.chat_once = chat_once
+    cb.MODEL = MODEL
+    import sunucu_oturum
+    global oturumlar
+    oturumlar = sunucu_oturum.kur(F, F.turn, _oku, _yaz)
 
     def build_system(voice_mode=False, user_text=""):
         with F.DB_LOCK:
@@ -585,7 +591,10 @@ def ui_islem(ad, args=None):
         return {"ok": cihaz_sil(str((args or {}).get("no") or "")) > 0}
     if ad not in ISLEMLER:
         return {"ok": False, "error": YOK, "status": 404}
-    return F.ui_action(ad, args)
+    sonuc = F.ui_action(ad, args)
+    if ad == "chat_delete" and sonuc.get("ok"):
+        oturumlar.sil(sonuc["data"]["id"])
+    return sonuc
 
 
 def baslat(ports=None):
@@ -601,6 +610,7 @@ def baslat(ports=None):
     F.UI_SET_CHAT = lambda cid, title: ui.emit({"type": "chat", "id": cid, "title": title})
     s = F.Session([{"role": "system", "content": F.build_system()}])
     F.LIVE["session"] = s
+    oturumlar.temizle()
     ui.handlers.update(send=lambda metin, brain=None: s.ui_send(metin, "claude"), stop=s.ui_stop, confirm=s.ui_confirm,
                        action=ui_islem)
     threading.Thread(target=s.ui_loop, name="friday-ui-turns", daemon=True).start()
@@ -624,6 +634,9 @@ def kontrol():
         bak(True, "Claude Code kurulu ve abonelikle giriş yapılmış")
     except F.claudebrain.ClaudeError as e:
         bak(False, f"Claude: {e}")
+    son = [k["model"] for k in oturumlar.kayitlar().values() if k.get("model")]
+    bak(True, "Her sohbet ayrı Claude oturumunda, oturum yaklaşık 50 bin token olunca eskisi otomatik özetlenir")
+    bak(True, f"Claude modeli: {MODEL}" + (f" (son cevabı veren: {son[-1]})" if son else " (henüz cevap alınmadı)"))
     try:
         with socket.create_connection(("127.0.0.1", ui.PORTS[0]), 2):
             bak(True, f"FRIDAY çalışıyor (127.0.0.1:{ui.PORTS[0]})")

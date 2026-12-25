@@ -18,3 +18,13 @@ depo_kur() {
   NEEDRESTART_SUSPEND=1 DEBIAN_FRONTEND=noninteractive \
     apt-get -qq -o DPkg::Lock::Timeout=300 install -y --no-install-recommends "$1" >/dev/null
 }
+
+# Bulunulan klasördeki FRIDAY kodunu /opt/friday yapar. Kod root'a ait ve salt okunurdur: FRIDAY kendi kodunu değiştiremez.
+# Öncekisi /opt/friday.onceki olarak kalır.
+kod_koy() {
+  local yeni; yeni=$(mktemp -d /opt/friday-yeni.XXXX)
+  cp -r ./*.py ui mobile docs "$yeni"/
+  chown -R root:root "$yeni"; chmod -R u=rwX,go=rX "$yeni"
+  if [ -d /opt/friday ]; then rm -rf /opt/friday.onceki; mv /opt/friday /opt/friday.onceki; fi
+  mv "$yeni" /opt/friday
+}

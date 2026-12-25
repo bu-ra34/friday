@@ -162,7 +162,7 @@ kaldir)
   fi
   rm -rf $B/friday-sunucu.service $B/friday-sunucu.service.d $B/friday-arac.service $B/friday-arac.service.d $B/var-lib-fridayis.mount $B/friday-bekci.service $B/friday.slice $B/tailscaled.service.d/paylasimli.conf
   rmdir $B/tailscaled.service.d 2>/dev/null || true
-  rm -rf /opt/friday /opt/friday.onceki /opt/friday-bekci /etc/friday /var/lib/friday /var/lib/friday-alan.img /var/lib/friday-bekci /usr/local/bin/friday-sunucu /usr/local/bin/friday-bekci
+  rm -rf /opt/friday /opt/friday.onceki /opt/friday-olmadi /opt/friday-bekci /etc/friday /var/lib/friday /var/lib/friday-alan.img /var/lib/friday-bekci /usr/local/bin/friday-sunucu /usr/local/bin/friday-bekci
   [ ${#paket[@]} -gt 0 ] && [[ " ${paket[*]} " == *" tailscale "* ]] && rm -rf /var/lib/tailscale /var/cache/tailscale
   rmdir /var/lib/fridayis 2>/dev/null || true
   for u in friday fridayis; do id $u >/dev/null 2>&1 && userdel $u; done

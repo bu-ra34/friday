@@ -85,12 +85,7 @@ kur)
   { echo '[Service]'; ip -o addr show scope global | awk '{sub("/.*","",$4); print "IPAddressDeny=" $4}' | sort -u; } \
     > /etc/systemd/system/friday-arac.service.d/adres.conf
 
-  # kod root'a ait ve salt okunur: FRIDAY kendi kodunu değiştiremez
-  yeni=$(mktemp -d /opt/friday-yeni.XXXX)
-  cp -r ./*.py ui mobile docs "$yeni"/
-  chown -R root:root "$yeni"; chmod -R u=rwX,go=rX "$yeni"
-  if [ -d $KOD ]; then rm -rf $KOD.onceki; mv $KOD $KOD.onceki; fi
-  mv "$yeni" $KOD
+  kod_koy
 
   cat > /usr/local/bin/friday-sunucu <<'S'
 #!/bin/bash

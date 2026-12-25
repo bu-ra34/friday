@@ -58,7 +58,15 @@ süren yavaşlık. Bekçi yalnız FRIDAY'i kapatabilir. Yavaşlığı fark etmes
 
 ## Bakım
 
-- **Çalışan kurulumu güncelleme:** depo klasöründe `git pull`, sonra kurarken kullandığın `kur` komutunun aynısı, sonra
+- **Yalnız FRIDAY'in kodunu güncelleme** (root olarak, telefondan sağlayıcının tarayıcı terminaline de yapıştırılabilir):
+
+  ```
+  curl -fsSL https://raw.githubusercontent.com/bu-ra34/friday/refs/heads/claude/sunucu-modu/sunucu/guncelle.sh | bash
+  ```
+
+  Yalnız FRIDAY yeniden başlar; siteye, bekçiye, Tailscale'e, girişlere ve hafızaya dokunmaz. Yeni kod açılmazsa öncekine
+  döner. Bekçi ya da sen FRIDAY'i kapattıysan kod yerleşir ama FRIDAY açılmaz. Sonunda kullanılan Claude modelini yazar.
+- **Sınırları, bekçiyi ve hizmetleri de güncelleme:** depo klasöründe `git pull`, sonra kurarken kullandığın `kur` komutunun aynısı, sonra
   `dene`, `friday-sunucu kontrol` ve `friday-bekci durum`. Tailscale ve Claude girişi, adres, anahtar, hafıza ve
   girişli cihazlar korunur. FRIDAY bu sırada birkaç dakika kapanır, site kapanmaz. Yarıda kalırsa komutu tekrarla.
   Araçları getiren sürüm diskte 4 GB'lık bir dosya açar. Bir önceki kod `/opt/friday.onceki` içinde kalır.

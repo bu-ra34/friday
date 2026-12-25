@@ -113,7 +113,21 @@ Oracle ayrıca 30 gün hiç kullanılmayan hesabı kapatabileceğini yazıyor: a
 
 ## Bakım
 
-- Güncelleme: `cd friday && git pull && sudo bash sunucu/kur.sh`
+- Yalnız kodu güncelleme (root olarak): `curl -fsSL https://raw.githubusercontent.com/bu-ra34/friday/refs/heads/claude/sunucu-modu/sunucu/guncelle.sh | bash`
+- Tam güncelleme: `cd friday && git pull && sudo bash sunucu/kur.sh`
 - Sistem ve Claude Code: ayda bir `sudo apt update && sudo apt upgrade`
 - Hata kaydı: `sudo journalctl -u friday-sunucu -n 50` (sohbet metni kayda yazılmaz)
 - Hafıza yedeği: `/var/lib/friday/backups` (son 14 açılış günü)
+
+## Claude kullanımı
+
+- **Model sabit:** sunucudaki her istek `claude-sonnet-5-6` ile gider (`sunucu.py` içinde `MODEL`). Hesabın varsayılan modeli
+  kullanılmaz, başka bir model cevap verirse istek kesilir. Bilgisayardaki FRIDAY'in model seçimi değişmez.
+- **Her sohbet ayrı oturum:** uygulamadaki her sohbet Claude Code'da kendi oturumuyla sürer. Claude'a yalnız yeni mesaj gider,
+  öncesi oturumdadır ve kısa aralıklı mesajlarda istem önbelleğinden okunur. Uzun aradan sonra dönülen sohbette önbellek
+  dolmuş olabilir; o zaman oturumun tamamı bir kez yeniden okunur. Konu değişince "Yeni" ile başlamak en az harcayanıdır.
+- **Otomatik özet:** oturum yaklaşık 50 bin token olunca eski kısmı Claude Code özetler. Eski bir ayrıntı özette kalmamış
+  olabilir; sohbetin tam kaydı FRIDAY'in hafızasında durur ve aranabilir.
+- **Diskte:** oturum dosyaları FRIDAY'in kendi klasöründe (`/var/lib/friday/.claude`), sohbet kayıtlarıyla aynı izinlerle durur.
+  Sohbeti silince oturumu da silinir. Oturum dosyası kaybolursa sohbet, kayıtlı geçmişten yeni oturumla sürer (son 6 konuşma
+  tam, öncesi kısa özet).

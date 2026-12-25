@@ -135,6 +135,8 @@ class TestProgram(Base):
         self.assertEqual(call["argv"][call["argv"].index("--tools") + 1], "")
         for flag in ("--safe-mode", "--strict-mcp-config", "--no-session-persistence"):
             self.assertIn(flag, call["argv"])
+        for flag in ("--model", "--resume", "--session-id"):  # model sabitleme ve oturum yalnız sunucu modunda
+            self.assertNotIn(flag, call["argv"])
 
     def test_sees_memory_rules_and_whole_conversation(self):
         convo = [{"role": "system", "content": "KURALLAR-VE-HAFIZA"},
