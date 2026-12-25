@@ -1,0 +1,49 @@
+[Unit]
+Description=FRIDAY (sunucu modu)
+Wants=network-online.target friday-arac.service
+After=network-online.target tailscaled.service friday-arac.service
+StartLimitIntervalSec=0
+
+[Service]
+User=friday
+Group=friday
+WorkingDirectory=/var/lib/friday
+EnvironmentFile=/etc/friday/ayar.env
+EnvironmentFile=-/etc/friday/claude.env
+ExecStart=/usr/bin/python3 -I -X utf8 /opt/friday/sunucu.py
+Restart=always
+RestartSec=5
+# sohbet metni sistem kaydına düşmesin; hatalar (stderr) düşer: journalctl -u friday-sunucu
+StandardOutput=null
+StandardError=journal
+UMask=0077
+
+# kaynak sınırı: 2 GB'lık makineyi kilitlemesin
+MemoryMax=1200M
+TasksMax=200
+
+# yalnız kendi veri klasörüne yazar, yetki yükseltemez
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/friday
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+
+# iç ağ, bulut bilgi adresi (169.254.169.254) ve Tailscale'deki öbür cihazlar bu programdan erişilemez; 127.0.0.1 açık
+IPAddressDeny=169.254.0.0/16 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 fe80::/10 fc00::/7
+
+[Install]
+WantedBy=multi-user.target

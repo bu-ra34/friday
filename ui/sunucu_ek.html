@@ -1,0 +1,102 @@
+<!-- Sunucu modu eki (sunucu.py sayfaya koyar): mikrofon ve ses telefonun kendi tarayıcısından (Chrome). -->
+<style>
+/* bilgisayara ait düğmeler sunucuda yok */
+.brain-row,.qg-media,.qg-vol,#qMailBtn,#hubBtn,#innerBtn,#attachBtn,#hudEditBtn,#hudDrawerBtn,#codeModeToggle,.hint{display:none!important}
+.cihazlar{width:min(26rem,88vw);border:1px solid #4a4f57;border-radius:1rem;background:#10141a;color:#e8e6e1;font:16px/1.5 system-ui,sans-serif}
+.cihazlar::backdrop{background:#000a}.cihazlar h2{font-size:1.1rem;margin:0 0 .6rem}
+.cihazlar p{display:flex;gap:.8rem;justify-content:space-between;align-items:center;overflow-wrap:anywhere;margin:.6rem 0}
+.cihazlar button{font:inherit;padding:.5rem .9rem;border-radius:.6rem;border:1px solid #e9b949;background:none;color:#e9b949}
+</style>
+<script>
+(() => {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let konusma = false, rec = null;   // konusma: mikrofonla başlayan karşılıklı konuşma sürüyor
+  const dugme = () => document.getElementById('micBtn');
+  const isaret = (on) => dugme().setAttribute('aria-pressed', String(on));
+  function bitir() { konusma = false; isaret(false); if (rec) rec.abort(); if (window.speechSynthesis) speechSynthesis.cancel(); }
+  function dinle() {
+    rec = new SR();
+    rec.lang = 'tr-TR';
+    let metin = '';
+    rec.onresult = (e) => { metin = e.results[e.results.length - 1][0].transcript.trim(); };
+    rec.onerror = (e) => {
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') alert('Mikrofon izni gerekiyor: adres çubuğundaki simgeden mikrofona izin ver.');
+    };
+    rec.onend = () => {
+      rec = null;
+      isaret(false);
+      if (!konusma) return;
+      if (!metin) { konusma = false; return; }   // ses gelmedi: konuşma biter
+      const kutu = document.getElementById('input');
+      kutu.value = metin;
+      kutu.dispatchEvent(new Event('input', { bubbles: true }));
+      document.getElementById('sendBtn').click();
+    };
+    isaret(true);
+    rec.start();
+  }
+  function oku(metin) {
+    if (!window.speechSynthesis) { konusma = false; return; }
+    const s = new SpeechSynthesisUtterance(metin.replace(/```[\s\S]*?```/g, ' Kodu ekrana yazdım. ').replace(/https?:\/\/\S+/g, '').replace(/[*_#`]/g, '').slice(0, 900));
+    s.lang = 'tr-TR';
+    s.onend = () => { if (konusma) dinle(); };
+    speechSynthesis.speak(s);
+  }
+  // Cevap olayını sayfanın kendi bağlantısından dinler; yalnız mikrofonla sorulana sesli cevap verir
+  const ES = window.EventSource;
+  window.EventSource = class extends ES {
+    constructor(...a) {
+      super(...a);
+      this.addEventListener('message', (e) => {
+        if (!konusma) return;
+        try { const o = JSON.parse(e.data); if (o.type === 'assistant_end') oku(o.text || ''); } catch (_) { /* yoksay */ }
+      });
+    }
+  };
+  // FRIDAY uygulamasında konuşmayı telefonun kendisi yürütür (WebView'de tarayıcı konuşma tanıması yok)
+  const uygulama = () => { try { return window.FridayAndroid && FridayAndroid.available() && FridayAndroid.talk; } catch (_) { return false; } };
+  window.fridayMic = isaret;
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest || !e.target.closest('#micBtn')) return;
+    e.stopImmediatePropagation();   // PC'nin mikrofonunu açan asıl düğme işlevi burada çalışmaz
+    e.preventDefault();
+    if (uygulama()) { FridayAndroid.talk(); return; }
+    if (!SR) { alert('Bu tarayıcı sesle yazmayı desteklemiyor. Chrome ile aç ya da klavyendeki mikrofonu kullan.'); return; }
+    if (konusma) bitir(); else { konusma = true; dinle(); }
+  }, true);
+  document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('#stopBtn')) bitir(); }, true);
+
+  // Cihazlar: girişli telefonları gösterir, kaybolanı buradan çıkarır
+  const anahtar = new URLSearchParams(location.search).get('t') || '';
+  const islem = async (action, args) => (await fetch('/api/action', { method: 'POST', headers: { 'X-Friday-Token': anahtar, 'Content-Type': 'application/json' }, body: JSON.stringify({ action, args: args || {} }) })).json();
+  document.addEventListener('DOMContentLoaded', () => {
+    const yan = document.getElementById('chatsBtn');
+    if (!yan) return;
+    const kutu = document.createElement('dialog');
+    kutu.className = 'cihazlar';
+    kutu.setAttribute('aria-label', 'Girişli cihazlar');
+    const dugme = Object.assign(document.createElement('button'), { type: 'button', className: 'qbtn', id: 'cihazBtn', textContent: 'Cihazlar', title: 'Girişli cihazlar' });
+    const ciz = async () => {
+      const j = await islem('cihazlar');
+      kutu.replaceChildren(Object.assign(document.createElement('h2'), { textContent: 'Girişli cihazlar' }));
+      for (const c of (j.data && j.data.items) || []) {
+        const satir = document.createElement('p');
+        const sil = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Çıkar' });
+        sil.addEventListener('click', async () => {
+          if (!confirm('Bu cihazın girişi kaldırılsın mı? Kullandığın cihazsa yeniden eşleştirmen gerekir.')) return;
+          await islem('cihaz_sil', { no: c.no });
+          ciz();
+        });
+        satir.append(`${c.ad} (${c.eklendi})`, sil);
+        kutu.append(satir);
+      }
+      const kapat = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Kapat' });
+      kapat.addEventListener('click', () => kutu.close());
+      kutu.append(kapat);
+    };
+    dugme.addEventListener('click', async () => { await ciz(); kutu.showModal(); });
+    yan.after(dugme);
+    document.body.append(kutu);
+  });
+})();
+</script>

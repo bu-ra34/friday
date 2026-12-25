@@ -24,6 +24,7 @@ modes.json
 # Büyük ikili dosyalar / modeller / eğitim
 train/
 models/
+packaging/android/app/src/main/assets/model-en/
 llama/
 *.gguf
 

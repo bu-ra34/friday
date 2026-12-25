@@ -2,7 +2,9 @@
 # Gerekenler: JDK 17+, Android SDK (ANDROID_HOME, platform 34 + build-tools), Gradle 8.7+ (veya gradlew).
 # Kullanim: .\build_apk.ps1            (onerilen: telefon ilk acilista QR / baglanti koduyla eslesir)
 #           .\build_apk.ps1 -Url https://pc.xxxx.ts.net/?t=...   (istege bagli: adresi APK'ya gomer)
-param([string]$Url = "")
+#           .\build_apk.ps1 -UyandirmaYok   ("Hey Friday" modeli olmadan, ~40 MB daha kucuk)
+# Telefondaki FRIDAY'in ustune kurulabilmesi icin AYNI bilgisayarda derleyin: debug imzasi (.android\debug.keystore) ayni olmali.
+param([string]$Url = "", [switch]$UyandirmaYok)
 $ErrorActionPreference = "Stop"
 Set-Location "$PSScriptRoot\packaging\android"
 $missing = @()
@@ -18,6 +20,26 @@ if ($missing) {
     $missing | ForEach-Object { Write-Host "  - $_" }
     Write-Host "Bkz. docs\KURULUM_PAKETLEME.md"
     exit 1
+}
+# "Hey Friday" modeli: Vosk kucuk Ingilizce model (Apache 2.0, ~40 MB), bir kez iner, depoya girmez
+$model = "app\src\main\assets\model-en"
+if ($UyandirmaYok) { if (Test-Path $model) { Remove-Item -Recurse -Force $model } }
+elseif (-not (Test-Path "$model\am\final.mdl")) {
+    $ad = "vosk-model-small-en-us-0.15"
+    $gecici = Join-Path ([IO.Path]::GetTempPath()) "friday-$ad"
+    Write-Host "Hey Friday modeli indiriliyor (alphacephei.com, ~40 MB)..."
+    try {
+        New-Item -ItemType Directory -Force $gecici | Out-Null
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        $ProgressPreference = "SilentlyContinue"
+        Invoke-WebRequest "https://alphacephei.com/vosk/models/$ad.zip" -OutFile "$gecici\m.zip" -UseBasicParsing
+        Expand-Archive "$gecici\m.zip" $gecici -Force
+        New-Item -ItemType Directory -Force (Split-Path $model) | Out-Null
+        if (Test-Path $model) { Remove-Item -Recurse -Force $model }
+        Move-Item "$gecici\$ad" $model
+    } catch {
+        Write-Host "Model inmedi ($($_.Exception.Message)). APK 'Hey Friday' olmadan derleniyor; sonra yeniden deneyin." -ForegroundColor Yellow
+    }
 }
 "sdk.dir=$($sdk -replace '\\','/')" | Set-Content local.properties -Encoding ascii
 $ErrorActionPreference = "Continue"  # Gradle uyarilarini stderr'e yazar; hata sayilmasin

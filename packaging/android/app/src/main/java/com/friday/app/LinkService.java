@@ -23,13 +23,8 @@ import android.os.SystemClock;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.io.ByteArrayOutputStream;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.net.HttpURLConnection;
-import java.net.URL;
 import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -79,7 +74,7 @@ public class LinkService extends Service {
 
     /** Eslesmis ise servisi baslatir (MainActivity, acilis alicisi). */
     static void start(Context c) {
-        if (MainActivity.pairedUrl(c).isEmpty()) return;
+        if (MainActivity.pairedUrl(c).isEmpty() && !Sunucu.paired(c)) return;
         Intent i = new Intent(c, LinkService.class);
         try {
             if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i);
@@ -111,12 +106,17 @@ public class LinkService extends Service {
         Notification n = note(lastNote, lastText);
         if (Build.VERSION.SDK_INT >= 34) startForeground(NOTE_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         else startForeground(NOTE_ID, n);
-        if (MainActivity.pairedUrl(this).isEmpty()) { stopSelf(); return START_NOT_STICKY; }
-        if (loop == null || !loop.isAlive()) {
-            running = true;
-            if (phone == null) phone = new PhoneActions(getApplicationContext(), null);
+        boolean pc = !MainActivity.pairedUrl(this).isEmpty(), srv = Sunucu.paired(this);
+        if (!pc && !srv) { stopSelf(); return START_NOT_STICKY; }
+        running = true;
+        if (phone == null) phone = new PhoneActions(getApplicationContext(), null);
+        if (pc && (loop == null || !loop.isAlive())) {
             loop = new Thread(this::pollLoop, "friday-link");
             loop.start();
+        }
+        if (srv && (srvLoop == null || !srvLoop.isAlive())) {
+            srvLoop = new Thread(this::serverLoop, "friday-srv");
+            srvLoop.start();
         }
         watchNetwork();
         return START_STICKY;
@@ -128,9 +128,9 @@ public class LinkService extends Service {
         if (live == this) live = null;
         if (dndWatch != null) { try { unregisterReceiver(dndWatch); } catch (Exception ignored) { } dndWatch = null; }
         unwatchNetwork();
-        HttpURLConnection c = current;
-        if (c != null) c.disconnect();
+        for (HttpURLConnection c : new HttpURLConnection[]{current, srvCurrent}) if (c != null) c.disconnect();
         if (loop != null) loop.interrupt();
+        if (srvLoop != null) srvLoop.interrupt();
         if (phone != null) phone.close();
         super.onDestroy();
     }
@@ -178,10 +178,11 @@ public class LinkService extends Service {
     /** Bekleyen yoklamayi keser (eski aga bagli soket) ve bekleme suresini sifirlayip hemen yeniden dener. */
     private void kick() {
         if (SystemClock.elapsedRealtime() - watchSince < SETTLE_MS) return;
-        kicked = true;
-        HttpURLConnection c = current;
-        if (c != null && !c.getDoOutput()) {  // yalniz yoklama; komut cevabi (POST) yarida kesilmesin
-            try { c.disconnect(); } catch (Exception ignored) { }
+        kicked = srvKicked = true;
+        for (HttpURLConnection c : new HttpURLConnection[]{current, srvCurrent}) {
+            if (c != null && !c.getDoOutput()) {  // yalniz yoklama; komut cevabi (POST) yarida kesilmesin
+                try { c.disconnect(); } catch (Exception ignored) { }
+            }
         }
         synchronized (wake) { wake.notifyAll(); }
     }
@@ -228,9 +229,19 @@ public class LinkService extends Service {
         return "pc_off";
     }
 
+    /** Sunucudaki FRIDAY'in cevabi: anahtarsiz / silinmis cihaz 404 ya da 403 alir. */
+    static String serverKind(int code) { return code == 403 || code == 401 || code == 404 ? "srv_auth" : "srv_off"; }
+
     /** {baslik, aciklama} */
     static String[] explain(String kind) {
         switch (kind) {
+            case "srv_auth": return new String[]{"Sunucu bu telefonu tanımadı",
+                "Telefonun kaydı sunucudan silinmiş ya da anahtar değişmiş. Sunucuda yeni bir eşleme bağlantısı üretip "
+                    + "(friday-sunucu esle) yeniden bağlanın."};
+            case "srv_off": return new String[]{"Sunucudaki FRIDAY şu an kapalı",
+                "Sunucu açık ama FRIDAY cevap vermiyor. Aynı sunucudaki site yoğunsa FRIDAY kendini kısa süre durdurur, sonra "
+                    + "kendiliğinden açılır. Birkaç dakika sonra yeniden deneyin."};
+            case "srv_net": return new String[]{"Sunucuya ulaşılamadı", "Telefonun internet bağlantısını kontrol edin."};
             case "auth": return new String[]{"Eşleştirme geçersiz",
                 "Bilgisayar bu telefonu tanımadı; bağlantı kodu eskimiş olabilir. Uygulamayı açıp yeniden eşleştirin "
                     + "(bilgisayarda Komut Merkezi > Telefon > QR Kodu Göster)."};
@@ -294,10 +305,62 @@ public class LinkService extends Service {
     /** Hata turunu bildirimde gosterir; Tailscale kapali / yuklu degilse dokununca Tailscale (ya da Play Store) acilir. */
     private void problem(String kind) {
         String[] e = explain(kind);
+        pcProblem = kind;
+        if (srvOk) { status("FRIDAY sunucudan bağlı", e[0] + ". Bilgisayar açılınca ona geçilir."); return; }
         if (kind.equals("ts_off") || kind.equals("ts_missing"))
             status(e[0] + (kind.equals("ts_off") ? " — açmak için dokunun" : " — yüklemek için dokunun"), e[1],
                 tailscaleIntent(this));
         else status("FRIDAY: " + e[0], e[1]);
+    }
+
+    // ------------------------------------------------------------------ Sunucudaki FRIDAY (bilgisayardan bagimsiz ikinci yoklama)
+
+    private Thread srvLoop;
+    private volatile HttpURLConnection srvCurrent;
+    private volatile boolean srvOk, srvKicked;
+    private volatile String pcProblem = "";   // bilgisayar baglantisinin son hatasi ("" = bagli ya da hic denenmedi)
+
+    /** Sunucu telefona komut (alarm, mesaj...) ve bildirim (hatirlatma) yollar. "Aramalari FRIDAY cevaplasin" anahtari
+     *  sunucuya sorulmaz: sahibi telefondur, bilgisayarla esitlenir. */
+    private void serverLoop() {
+        int backoff = 0;
+        String shown = "";
+        while (running) {
+            srvKicked = false;
+            if (!Sunucu.paired(this)) return;
+            String base = Sunucu.base(this), token = Sunucu.token(this), cookie = Sunucu.cookie(this);
+            try {
+                String owner = CallAgent.prefs(this).getString(SmsAgent.K_OWNER, "");
+                JSONObject got = new JSONObject(Sunucu.http("GET", base + "/api/phone/poll?cid=" + URLEncoder.encode(deviceId(this), "UTF-8")
+                    + "&t=" + URLEncoder.encode(token, "UTF-8") + "&owner=" + URLEncoder.encode(owner, "UTF-8"),
+                    null, token, cookie, CONNECT_MS, POLL_READ_MS, h -> srvCurrent = h));
+                backoff = 0;
+                if (!shown.equals("ok")) {
+                    shown = "ok";
+                    srvOk = true;
+                    if (MainActivity.pairedUrl(this).isEmpty()) status("FRIDAY sunucudan bağlı", "Telefon komutları sunucudaki FRIDAY'den alınıyor.");
+                    else if (!pcProblem.isEmpty()) problem(pcProblem);
+                }
+                JSONArray cmds = got.optJSONArray("cmds");
+                for (int i = 0; cmds != null && i < cmds.length() && running; i++) execute(cmds.getJSONObject(i), base, token, cookie);
+            } catch (Exception e) {
+                if (!running) return;
+                if (srvKicked) continue;
+                String k = e instanceof HttpError ? serverKind(((HttpError) e).code) : "srv_net";
+                backoff = k.equals("srv_auth") ? 300 : backoff == 0 ? 3 : Math.min(60, backoff * 2);
+                if (!shown.equals(k) && (backoff >= 12)) {
+                    shown = k;
+                    srvOk = false;
+                    String[] t = explain(k);
+                    if (MainActivity.pairedUrl(this).isEmpty() || k.equals("srv_auth") && !pcProblem.isEmpty()) status("FRIDAY: " + t[0], t[1]);
+                    else if (!pcProblem.isEmpty()) problem(pcProblem);
+                }
+                synchronized (wake) {
+                    if (srvKicked || !running) continue;
+                    try { wake.wait(backoff * 1000L); } catch (InterruptedException ignored) { }
+                }
+            }
+        }
     }
 
     // ------------------------------------------------------------------ Uzun yoklama dongusu
@@ -308,7 +371,7 @@ public class LinkService extends Service {
         while (running) {
             if (kicked) { kicked = false; backoff = 0; fails = 0; }
             String paired = MainActivity.pairedUrl(this);
-            if (paired.isEmpty()) { stopSelf(); return; }
+            if (paired.isEmpty()) { if (!Sunucu.paired(this)) stopSelf(); return; }
             Uri u = Uri.parse(paired);
             String base = MainActivity.hostOf(paired), token = u.getQueryParameter("t");
             try {
@@ -316,14 +379,18 @@ public class LinkService extends Service {
                 int seq = CallAgent.prefs(this).getInt(CallAgent.K_SEQ, 0);
                 String url = base + "/api/phone/poll?t=" + URLEncoder.encode(token, "UTF-8")
                     + "&cid=" + URLEncoder.encode(deviceId(this), "UTF-8") + CallAgent.syncQuery(this);
-                JSONObject got = new JSONObject(http("GET", url, null, null, null, POLL_READ_MS));
+                JSONObject got = new JSONObject(Sunucu.http("GET", url, null, null, null, CONNECT_MS, POLL_READ_MS, h -> current = h));
                 if (CallAgent.adopt(this, got.optJSONObject("answer"), seq)) status(lastNote, lastText);
-                if (!shown.equals("ok")) { status("FRIDAY bağlı", "Bilgisayardan telefon komutları alınıyor."); shown = "ok"; }
+                if (!shown.equals("ok")) {
+                    pcProblem = "";
+                    status("FRIDAY bağlı", "Bilgisayardan telefon komutları alınıyor.");
+                    shown = "ok";
+                }
                 backoff = 0;
                 fails = 0;
                 rememberProfile(got);
                 JSONArray cmds = got.optJSONArray("cmds");
-                for (int i = 0; cmds != null && i < cmds.length() && running; i++) execute(cmds.getJSONObject(i), base, token);
+                for (int i = 0; cmds != null && i < cmds.length() && running; i++) execute(cmds.getJSONObject(i), base, token, null);
             } catch (Exception e) {
                 if (!running) return;
                 if (kicked) continue;  // ag degisti, yoklamayi biz kestik: hata sayilmaz, hemen yeniden
@@ -350,7 +417,7 @@ public class LinkService extends Service {
             .putString(SmsAgent.K_MISSED_TEXT, missed).apply();
     }
 
-    private void execute(JSONObject cmd, String base, String token) {
+    private void execute(JSONObject cmd, String base, String token, String cookie) {
         String id = cmd.optString("id", "");
         if (id.isEmpty()) return;
         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
@@ -358,11 +425,14 @@ public class LinkService extends Service {
         wl.acquire(60000);
         try {
             String result;
-            try { result = phone.run(cmd.optString("action", ""), cmd.optString("arg", "")); }
+            try { synchronized (phone) { result = phone.run(cmd.optString("action", ""), cmd.optString("arg", "")); } }
             catch (Throwable t) { result = "Hata: " + t.getClass().getSimpleName() + ": " + t.getMessage(); }
             JSONObject body = new JSONObject().put("id", id).put("result", result == null ? "" : result);
             for (int tries = 0; tries < 3; tries++) {  // cevap kaybolmasin; komut tekrar CALISTIRILMAZ, sadece cevap
-                try { http("POST", base + "/api/phone/result", body.toString(), token, base, 15000); break; }
+                try {
+                    Sunucu.http("POST", base + "/api/phone/result", body.toString(), token, cookie, CONNECT_MS, 15000, null);
+                    break;
+                }
                 catch (HttpError e) {  // 404: PC artik beklemiyor; 502/503: FRIDAY yeniden basliyor olabilir
                     if (e.code < 500) break;
                     sleep(2);
@@ -378,41 +448,6 @@ public class LinkService extends Service {
     static final class HttpError extends Exception {
         final int code;
         HttpError(int code) { super("HTTP " + code); this.code = code; }
-    }
-
-    private String http(String method, String url, String body, String token, String origin, int readMs) throws Exception {
-        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-        current = c;
-        try {
-            c.setRequestMethod(method);
-            c.setConnectTimeout(CONNECT_MS);
-            c.setReadTimeout(readMs);
-            c.setUseCaches(false);
-            c.setRequestProperty("Connection", "close");  // ag degisince eski aga bagli havuzdaki soket kullanilmasin
-            if (body != null) {
-                byte[] b = body.getBytes(StandardCharsets.UTF_8);
-                c.setDoOutput(true);
-                c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-                c.setRequestProperty("X-Friday-Token", token);
-                c.setRequestProperty("Origin", origin);
-                c.setFixedLengthStreamingMode(b.length);
-                try (OutputStream o = c.getOutputStream()) { o.write(b); }
-            }
-            int code = c.getResponseCode();
-            if (code != 200) throw new HttpError(code);
-            try (InputStream in = c.getInputStream()) {
-                ByteArrayOutputStream out = new ByteArrayOutputStream();
-                byte[] buf = new byte[8192];
-                for (int n; (n = in.read(buf)) > 0; ) {
-                    out.write(buf, 0, n);
-                    if (out.size() > 256 * 1024) throw new java.io.IOException("yanıt çok büyük");
-                }
-                return out.toString("UTF-8");
-            }
-        } finally {
-            current = null;
-            c.disconnect();
-        }
     }
 
     private void sleep(int sec) {

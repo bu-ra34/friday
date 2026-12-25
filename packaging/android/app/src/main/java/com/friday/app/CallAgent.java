@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * Hucresel aramalar (surum 1.6): mesgulken (elle ya da Rahatsiz Etme) calan arama birkac caldiktan sonra REDDEDILIR
  * (TelecomManager.endCall) ve arayana SMS gider (SmsAgent). Root'suz Android, uygulamanin sesini hatta (uplink)
  * vermez; bu yuzden FRIDAY hucresel aramada KONUSMAZ (1.5.1'deki cevapla-konus yolu kaldirildi, bkz. backups/).
- * Sesli aramalar bilgisayardaki WhatsApp Desktop'tan yapilir (wacall.py).
+ * Sahibin kendi konusacagi aramayi baslatabilir (dialCommand, 1.7). FRIDAY'in konustugu sesli aramalar bilgisayardaki WhatsApp Desktop'tan yapilir (wacall.py).
  */
 final class CallAgent {
     static final String K_BUSY = "busy", K_DND = "busy_dnd", K_DELAY = "busy_delay";
@@ -248,6 +248,77 @@ final class CallAgent {
             if (cur != null && cur.moveToFirst()) return cur.getString(0);
         } catch (Exception ignored) { }
         return "";
+    }
+
+    // ------------------------------------------------------------------ Normal hattan arama (1.7): sahip konusur
+
+    /** Son aramanin baslatildigi an: Ses (sesli konusma) gorusmenin ustune konusmasin, dinlemesin. */
+    static volatile long dialedAt = -60000;
+
+    static boolean inCall(Context c) {
+        android.media.AudioManager am = (android.media.AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
+        if (am != null && am.getMode() != android.media.AudioManager.MODE_NORMAL) return true;
+        try {
+            android.telephony.TelephonyManager t = (android.telephony.TelephonyManager)
+                c.getSystemService(Context.TELEPHONY_SERVICE);
+            return t != null && t.getCallState() != android.telephony.TelephonyManager.CALL_STATE_IDLE;
+        } catch (SecurityException e) { return false; }
+    }
+
+    /** Aranabilir numara (rakam, basta +) ya da null. "*" ve "#" iceren (ayar / USSD) kodlar asla aranmaz. */
+    static String dialable(String raw) {
+        String s = raw == null ? "" : raw.trim();
+        if (!s.matches("\\+?[0-9 ()\\-./]{3,25}")) return null;
+        String d = s.replaceAll("[^0-9+]", "");
+        return d.replace("+", "").length() >= 3 ? d : null;
+    }
+
+    /** Ad rehberdekiyle tam ya da kelime olarak eslesiyor mu? ("Ali" icin "Aliye" yetmez: once sorulur.) */
+    static boolean sureMatch(String who, String display) {
+        List<String> cands = PhoneActions.nameCandidates(who);
+        for (int i = 0; i < cands.size(); i++) if (PhoneActions.nameScore(display, cands.get(i)) >= 90) return true;
+        return false;
+    }
+
+    /** phone_do dial: "kisi ya da numara". Telefon arar, SAHIP konusur. "ASK|soru" = kim oldugu belirsiz, aranmadi. */
+    static String dialCommand(PhoneActions pa, Context c, String who) {
+        String w = who == null ? "" : who.trim(), label = w, num = dialable(w);
+        if (w.isEmpty()) return "ASK|Kimi arayayım, Efendim?";
+        if (w.contains("*") || w.contains("#")) return "Aranamadı: bu bir telefon numarası değil.";
+        if (num == null) {
+            List<PhoneActions.Contact> found = pa.findContacts(w);
+            if (found == null) return "Aranamadı: rehber izni yok. Telefonda FRIDAY'i açıp kişiler iznini verin.";
+            if (found.isEmpty()) return "ASK|Rehberde '" + w + "' bulunamadı. Adı rehberdeki gibi ya da numarayı söyler misiniz?";
+            if (found.size() > 1) {
+                StringBuilder b = new StringBuilder("ASK|Hangisini arayayım, Efendim? ");
+                for (int i = 0; i < Math.min(5, found.size()); i++) b.append(i == 0 ? "" : ", ").append(found.get(i).name);
+                return b.toString();
+            }
+            label = found.get(0).name;
+            if (!sureMatch(w, label)) return "ASK|Rehberde '" + w + "' yok, en yakını " + label + ". Onu mu arayayım?";
+            num = dialable(found.get(0).number.replaceAll("[^0-9+]", ""));
+            if (num == null) return "Aranamadı: " + label + " için rehberde geçerli bir numara yok.";
+        }
+        if (inCall(c)) return "Aranamadı: telefonda zaten bir görüşme var.";
+        Uri tel = Uri.fromParts("tel", num, null);
+        // Kisa numaralari (112 gibi) Android uygulamaya aratmaz; izin yoksa da numara tus takimina yazilir
+        boolean kisa = num.replace("+", "").length() < 7, izin = granted(c, Manifest.permission.CALL_PHONE);
+        if (kisa || !izin) {
+            String neden = kisa ? "" : " FRIDAY'in kendisi arasın isterseniz uygulamada Arama ve SMS izinleri'nden telefon iznini verin.";
+            if (!pa.canStartUi()) return "Aranamadı: numara ekrana getirilemedi, telefonda FRIDAY'i açın." + neden;
+            c.startActivity(new android.content.Intent(android.content.Intent.ACTION_DIAL, tel)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+            return label + " için numarayı telefona yazdım, aramak için yeşil tuşa basın." + neden;
+        }
+        TelecomManager tm = (TelecomManager) c.getSystemService(Context.TELECOM_SERVICE);
+        if (tm == null) return "Aranamadı: bu cihaz arama yapamıyor.";
+        dialedAt = android.os.SystemClock.elapsedRealtime();
+        tm.placeCall(tel, new android.os.Bundle());
+        for (int i = 0; i < 20; i++) {
+            android.os.SystemClock.sleep(200);
+            if (inCall(c)) return "Aranıyor: " + label + ".";
+        }
+        return "Arama isteğini telefona verdim (" + label + ") ama başladığını göremedim. Telefon hat seçmenizi istiyor olabilir.";
     }
 
     // ------------------------------------------------------------------ PC'nin WhatsApp aramasi icin rehber sorgusu
