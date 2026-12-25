@@ -3244,7 +3244,7 @@ function updateStatus() {
 
 function updateControls() {
   const online = DEMO || ui.conn === 'open';
-  el.send.disabled = !online || ui.sending || !el.input.value.trim();
+  el.send.disabled = !online || ui.sending || !(el.input.value.trim() || pendingAttachments.some((a) => a.marker));
   el.mic.disabled = !online;
   const listening = ui.state === 'listening';
   el.mic.setAttribute('aria-pressed', String(listening));
@@ -3324,6 +3324,7 @@ function addUser(m, isStatic) {
   meta.append(src);
   const b = h('div', 'bubble');
   b.textContent = String(m.text == null ? '' : m.text);
+  if (window.fridayMobil) window.fridayMobil.balon(b, b.textContent);
   wrap.append(meta, b);
   el.thread.append(wrap);
 }
@@ -4411,9 +4412,12 @@ function renderAttachments() {
   el.attachStrip.hidden = !pendingAttachments.length;
   pendingAttachments.forEach((att, idx) => {
     const chip = h('div', 'attach-chip');
-    const tag = att.kind === 'image'
+    const tag = att.marker
+      ? (att.kind === 'image' ? 'Fotoğraf' : att.pages ? att.pages + ' sayfa' : 'Belge')
+      : att.kind === 'image'
       ? 'Görsel'
       : (att.kind === 'audio' ? 'Ses Dökümü · ' + (att.chunks || 1) + ' parça' : 'RAG · ' + (att.chunks || 1) + ' parça');
+    if (att.marker && att.kind === 'image' && window.fridayMobil) chip.append(window.fridayMobil.kucuk(att.id, att.name));
     chip.append(h('span', null, att.name), h('small', null, tag));
     const rm = h('button', 'attach-x');
     rm.type = 'button';
@@ -4423,6 +4427,7 @@ function renderAttachments() {
     chip.append(rm);
     el.attachStrip.append(chip);
   });
+  updateControls();
 }
 
 async function uploadFile(file) {
@@ -4442,6 +4447,7 @@ async function uploadFile(file) {
     return;
   }
   if (ui.conn !== 'open') { toast('Bağlantı bekleniyor; dosya yüklenemedi.', 'error'); return; }
+  if (window.fridayMobil) file = await window.fridayMobil.kucult(file);
   const dataUrl = await new Promise((resolve, reject) => {
     const rd = new FileReader();
     rd.onload = () => resolve(String(rd.result || ''));
@@ -4465,7 +4471,7 @@ async function uploadFile(file) {
     }
     if (data.data) pendingAttachments.push(data.data);
     renderAttachments();
-    toast(data.message || ('Yüklendi: ' + file.name), 'notice');
+    if (!data.data || !data.data.marker) toast(data.message || ('Yüklendi: ' + file.name), 'notice');
   } catch (_) {
     toast('Dosya yüklenemedi.', 'error');
   }
@@ -4505,7 +4511,12 @@ document.addEventListener('drop', async (e) => {
 
 async function sendMessage(text) {
   text = str(text).trim();
-  if (!text || ui.sending) return false;
+  if (ui.sending) return false;
+  if (pendingAttachments.some((a) => a.marker)) {  // sunucu modu: ek mesajda kısa bir işaretle durur, dosya Claude'a gerçekten gider
+    text = [text, ...pendingAttachments.splice(0).map((a) => a.marker)].join('\n').trim();
+    renderAttachments();
+  }
+  if (!text) return false;
   if (pendingAttachments.length) {
     const ctxNotes = pendingAttachments.map((a) => (
       a.kind === 'image'
@@ -4529,7 +4540,7 @@ async function sendMessage(text) {
 }
 async function sendText() {
   const text = el.input.value.trim();
-  if (!text || ui.sending) return;
+  if ((!text && !pendingAttachments.some((a) => a.marker)) || ui.sending) return;
   if (!DEMO && ui.conn !== 'open') return;
   el.input.value = '';
   autosize(); updateControls();
@@ -8025,6 +8036,7 @@ async function updateCheck() {
   } catch (_) {}
 }
 
+if (window.fridayMobil) window.fridayMobil.basla({ icon, toast, h, send: sendMessage, action: apiAction, upload: uploadFile, bagli: () => ui.conn === 'open', token: TOKEN });
 HUD.init();
 if (DEMO) Demo.start();
 else { connect(); updateCheck(); if (Android) setInterval(phoneHello, 10000); }

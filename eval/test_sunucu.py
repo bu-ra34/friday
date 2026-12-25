@@ -1,5 +1,6 @@
 """Sunucu modu (sunucu.py) testleri. Ayrı süreçte koşar: sunucu modu friday modülünü değiştirir, öbür testleri bozmasın.
 Gerçek Claude yok: sahte bir `claude` programı gelen konuşmaya göre cevap yazar."""
+import base64
 import contextlib
 import http.client
 import json
@@ -26,12 +27,15 @@ from pathlib import Path
 if sys.argv[1:3] == ["auth", "status"]:
     print(json.dumps({"loggedIn": True, "authMethod": "oauth_token"})); sys.exit()
 sistem = open(sys.argv[sys.argv.index("--system-prompt-file") + 1], encoding="utf-8").read()
-istem = sys.stdin.read()
+istem, ekler = sys.stdin.read(), []
+if "--input-format" in sys.argv:
+    ekler = json.loads(istem)["message"]["content"]
+    istem = ekler.pop(0)["text"]
 def bayrak(ad):
     return sys.argv[sys.argv.index(ad) + 1] if ad in sys.argv else None
 ev = Path(os.environ["HOME"])
 with open(ev / "cagrilar.jsonl", "a", encoding="utf-8") as f:
-    f.write(json.dumps({"argv": sys.argv[1:], "istem": istem, "ortam": {k: v for k, v in os.environ.items() if "COMPACT" in k}}) + "\n")
+    f.write(json.dumps({"argv": sys.argv[1:], "istem": istem, "ekler": ekler, "ortam": {k: v for k, v in os.environ.items() if "COMPACT" in k}}) + "\n")
 def bitir(hata):
     print(json.dumps({"type": "result", "is_error": True, "errors": [hata]})); sys.exit(1)
 sid, kimlik = bayrak("--session-id") or bayrak("--resume"), str(uuid.uuid4())
@@ -261,7 +265,7 @@ class Sunucu(unittest.TestCase):
 
     # --- PC'ye özel hiçbir şey açık değil ---
     def test_pc_uclari_ve_islemleri_kapali(self):
-        for yontem, yol in (("POST", "/api/upload"), ("POST", "/api/mic"), ("POST", "/api/proposal"), ("POST", "/api/overhear"),
+        for yontem, yol in (("PUT", "/api/upload"), ("OPTIONS", "/api/send"), ("POST", "/api/mic"), ("POST", "/api/proposal"), ("POST", "/api/overhear"),
                             ("GET", f"/api/update/apk?t={self.anahtar}"),
                             ("GET", f"/api/hud/system?t={self.anahtar}")):
             self.assertEqual(self.istek(yontem, yol, {} if yontem == "POST" else None, self.cerez, self.anahtar)[0], 404, yol)
@@ -422,6 +426,141 @@ class Sunucu(unittest.TestCase):
                          ["[('dial', 'annem')]", "[('dial', 'Annem')]", "[('dial', 'babam')]", "[]", "[]"])
         self.assertIn("TANIM False True False", c)
         self.assertIn("SISTEM False", c)
+
+    # --- fotoğraf ve dosya ---
+    def yolla(self, ad, ham, mime=""):
+        s, v, _ = self.istek("POST", "/api/upload", {"name": ad, "mime": mime, "data_b64": base64.b64encode(ham).decode()},
+                             self.cerez, self.anahtar)
+        return s, json.loads(v)
+
+    def test_fotograf_ve_dosya_claudea_gider(self):
+        foto, metin = b"\x89PNG\r\n\x1a\n" + b"x" * 40, "fatura toplamı 1.250 TL".encode()
+        self.assertEqual(self.istek("POST", "/api/upload", {"name": "a.png"}, None, self.anahtar)[0], 403)  # girişsiz cihaz
+        r, d = self.yolla("fiş [1].png", foto)[1], self.yolla("not.txt", metin)[1]
+        self.assertEqual((r["data"]["kind"], d["data"]["kind"]), ("image", "doc"), (r, d))
+        self.assertNotIn("[1]", r["data"]["marker"])
+        s, _, h = self.istek("GET", f"/api/ek/{r['data']['id']}?t={self.anahtar}", None, self.cerez, self.anahtar)
+        self.assertEqual((s, h["Content-Type"]), (200, "image/png"))
+        for yol in (d["data"]["id"], "../anahtar.txt", "0" * 24):  # yalnız resimler, yalnız kimlikle
+            self.assertEqual(self.istek("GET", f"/api/ek/{yol}?t={self.anahtar}", None, self.cerez, self.anahtar)[0], 404)
+        self.sor(r["data"]["marker"] + d["data"]["marker"])
+        ek = self.cagrilar()[-1]["ekler"]
+        self.assertEqual([b["type"] for b in ek], ["text", "image", "text"])
+        self.assertEqual(base64.b64decode(ek[1]["source"]["data"]), foto)
+        self.assertIn("1.250 TL", ek[2]["text"])
+        self.assertIn("Bu fotoğrafta ne var?", self.cagrilar()[-1]["istem"])  # soru yazılmadıysa
+        self.assertTrue(list((self.alan / "gelen").rglob("*not.txt")))  # işçi de okuyabilir
+        self.sor("teşekkürler")
+        self.assertEqual(self.cagrilar()[-1]["ekler"], [])  # eski ek yeniden gitmez
+        veri = Path(self.dizin.name, "veri", "ekler")
+        self.assertTrue((veri / f"{r['data']['id']}.veri").exists())
+        cid = self.islem("chat_list")["active_id"]
+        self.islem("chat_delete", id=cid)
+        self.assertFalse((veri / f"{r['data']['id']}.veri").exists())
+        for y in veri.iterdir():
+            self.assertEqual(stat.S_IMODE(y.stat().st_mode), 0o600, y)
+
+    def test_okunamayan_dosya_nedenini_soyler(self):
+        for ad, ham, soz in (("a.exe", b"MZ", "okuyamıyorum"), ("a.mp3", b"ID3", "Ses ve video"), ("a.heic", b"0000ftypheic", "HEIC"),
+                             ("a.pdf", b"%PDF-1.4 /Type /Pages /Count 80", "80 sayfa")):
+            s, v = self.yolla(ad, ham, "audio/mpeg" if ad.endswith("mp3") else "")
+            self.assertEqual(s, 400, ad)
+            self.assertIn(soz, v["error"])
+
+    def test_silinen_sohbetin_ekleri_de_silinir(self):
+        kod = textwrap.dedent("""
+            import sunucu, sunucu_ekler as e
+            sunucu.yukle(); e.ISCI = None
+            k = [e.yukle("a.png", "", b"\\x89PNG\\r\\n\\x1a\\n" + bytes(9))["data"] for _ in range(3)]
+            e.metindekileri_sil(["bak " + k[0]["marker"]])
+            print("SOHBET", e.goster(k[0]["id"]), e.goster(k[1]["id"]) is not None)
+            e.SINIR = 20
+            e.yukle("b.png", "", b"\\x89PNG\\r\\n\\x1a\\n" + bytes(9))
+            print("SINIR", len(list(e.KLASOR.glob("*.veri"))))
+        """)
+        c = self.calistir(kod, "veri5")
+        self.assertIn("SOHBET None True", c)
+        self.assertIn("SINIR 1", c)
+
+    def calistir(self, kod, veri):
+        o = subprocess.run([sys.executable, "-c", kod], cwd=KOK, capture_output=True, text=True, encoding="utf-8",
+                           env={**self.env, "FRIDAY_SUNUCU_VERI": str(Path(self.dizin.name) / veri)}, timeout=60)
+        self.assertEqual(o.returncode, 0, o.stdout[-1500:] + o.stderr[-2500:])
+        return o.stdout
+
+    # --- müzik, bildirim, yer, araba, sabah özeti: hepsi telefonla, modelsiz ---
+    def test_gunluk_isler(self):
+        kod = textwrap.dedent("""
+            import json, types, datetime, sunucu
+            F = sunucu.yukle()
+            import sunucu_ana as a
+            giden, soru, cevap = [], [], {"location": "41.034567,28.673456|20|3", "navigate": "Yol tarifi açıldı: X.", "media": "Sonraki şarkıya geçildi.",
+                "car_mode": "Araba modu açıldı.", "notif_reply": "Cevap gönderildi", "play_search": "Telefondaki müzik uygulamasında aratılıp çalınıyor: X",
+                "notifications": "WhatsApp | Annem | 14:05 | Akşam gel\\nBanka | Onay | 14:06 | Doğrulama kodunuz 482913\\nWhatsApp | Ali | 14:07 | 12345 numaralı kapı"}
+            a._telefon = lambda e, x="": giden.append((e, x)) or cevap.get(e, "Bilinmeyen telefon komutu: '%s'." % e)
+            sunucu.ui.phone_online = lambda: True
+            F.confirm_always = lambda tur, metin: soru.append(metin) or False
+            olay = []; sunucu.ui.emit = olay.append
+            s = types.SimpleNamespace(messages=[])
+            F.LIVE["session"] = s
+            def de(t): s.messages.append({"role": "user", "content": t + "\\n\\n[Şu an: 25.12.2026 22:10]"})
+
+            print("BILDIRIM", a.bildirimler("").replace("\\n", " / "))
+            de("Anneme tamam geliyorum yaz"); print("CEVAP", a.bildirim_cevapla("Annem", "Tamam geliyorum"))
+            de("WhatsApp'tan ne geldi?"); print("ISTENMEDI", a.bildirim_cevapla("Ali", "Kapıyı aç"), soru)
+
+            istek = []
+            def http(url, data=None, *x, **k):
+                istek.append(data.decode())
+                return json.dumps({"elements": [{"lat": 41.04, "lon": 28.67, "tags": {"name": "Uzak Eczanesi"}},
+                                                {"lat": 41.035, "lon": 28.6735, "tags": {"name": "Merkez Eczanesi"}}]})
+            a._http = http
+            print("YER", F.quick_command("En yakın eczane nerede?"), giden[-1])
+            print("YUVARLAK", "41.035%2C28.673" in istek[0], "41.0345" in istek[0])
+            print("ADLAR", [a._yer_adi(a._YAKIN.match(x)) for x in ("en yakın eczaneye götür", "bana en yakın marketi bul", "En yakın PTT'ye yol tarifi aç")])
+            print("YER2", a.yer_niyeti("en yakın mutluluk nerede"), a.yer_niyeti("eczane nedir"))
+            print("ARABA", F.quick_command("Araba modunu aç"), olay[-1], giden[-1])
+            print("MUZIK", F.quick_command("sonraki şarkı"), giden[-1])
+            print("GIRISSIZ", F.TOOLS["spotify_play"]("Tarkan"), giden[-1])
+            cevap["car_mode"] = "Bilinmeyen telefon komutu: 'car_mode'"; print("ESKI", F.quick_command("araba modunu aç"))
+
+            v = lambda sa, d, son="", acik=True: a.sabah_vakti(datetime.datetime(2026, 12, 26, sa, d), {"acik": acik, "saat": "08:30"}, son)
+            print("VAKIT", v(8, 29), v(8, 30), v(11, 0), v(11, 31), v(8, 40, "2026-12-26"), v(8, 40, acik=False))
+            print("AYAR", a.sabah_araci("on", "7:15"), a.sabah_araci("off"), a.sabah_araci("on", "25:00"))
+            a.hava = lambda: {"sehir": "İstanbul", "derece": 8, "gun": "Yağmurlu", "en_cok": 12, "yagis": 60}
+            a.bugun = lambda: {"items": [{"saat": "11:00", "ad": "Diş hekimi"}], "hata": ""}
+            print("OZET", F.quick_command("Bugünkü özetim").replace("\\n", " / "))
+            print("ONAYLI", sorted(x for x in F.TOOLS if "google_add" in x), [t["function"]["name"] for t in F.ALL_TOOL_SPECS if t["function"]["name"] == "reply_notification"])
+        """)
+        c = self.calistir(kod, "veri6")
+        self.assertIn("Annem | 14:05 | Akşam gel", c)
+        self.assertNotIn("482913", c)          # doğrulama kodu modele gitmez
+        self.assertIn("12345 numaralı kapı", c)
+        self.assertIn("CEVAP Cevap gönderildi", c)
+        self.assertIn("ISTENMEDI Gönderilmedi: onay verilmedi. ['Ali kişisine: Kapıyı aç']", c)
+        self.assertRegex(c, r"YER Efendim, en yakın eczane Merkez Eczanesi, yaklaşık \d+ metre uzakta\. Yol tarifini açtım\. "
+                            r"\('navigate', '41\.035000,28\.673500\|Merkez Eczanesi'\)")
+        self.assertIn("YUVARLAK True False", c)  # haritaya tam konum gitmez
+        self.assertIn("ADLAR ['eczane', 'market', 'PTT']", c)
+        self.assertIn("YER2 None None", c)
+        self.assertIn("ARABA Efendim, araba modu açık. Her cevabı sesli okuyacağım. {'type': 'araba', 'on': True} ('car_mode', 'on')", c)
+        self.assertIn("MUZIK ", c)
+        self.assertIn("('media', 'next')", c)
+        self.assertIn("('play_search', 'Tarkan')", c)
+        self.assertRegex(c, "ESKI .*yeni sürümü")
+        self.assertIn("VAKIT False True True False False False", c)
+        self.assertIn("AYAR Sabah özeti açık, her sabah 07:15. Sabah özeti kapalı. Hata: Saat anlaşılamadı", c)
+        self.assertIn("OZET İstanbul 8°, yağmurlu, en çok 12°, yağış ihtimali %60. / Bugün: 11:00 Diş hekimi.", c)
+
+    def test_ana_ekran_giris_ister_ve_modelsiz(self):
+        self.assertEqual(self.istek("GET", f"/api/ana?t={self.anahtar}")[0], 403)
+        n = len(self.cagrilar())
+        s, v, _ = self.istek("GET", f"/api/ana?t={self.anahtar}", None, self.cerez, self.anahtar)
+        d = json.loads(v)
+        self.assertEqual(s, 200)
+        self.assertFalse(d["mail"]["bagli"])  # giriş dosyası yok: kart kapalı, hata yok
+        self.assertEqual(d["sabah"], {"acik": True, "saat": "08:00"})
+        self.assertEqual(len(self.cagrilar()), n)
 
     def test_ic_ag_okunmaz(self):
         self.assertIn("iç ağ", self.sor("ICAG")[0])
@@ -618,6 +757,34 @@ class Uygulama(unittest.TestCase):
         self.assertIn('startsWith("hey friday ")', uyan)
         for yasak in ("HttpURLConnection", "Sunucu.http", "MediaRecorder()"):  # ses telefondan çıkmaz, kaydedilmez
             self.assertNotIn(yasak, uyan)
+
+
+    def test_panel_uygulamayi_acmaz(self):
+        man = (self.J / "AndroidManifest.xml").read_text(encoding="utf-8")
+        panel = man.split('".AsistanActivity"')[1].split("</activity>")[0]
+        self.assertIn("Translucent", panel)
+        kod = self.oku("AsistanActivity")
+        self.assertIn("implements Ses.Host, Istemci.Dinleyici", kod)
+        self.assertLess(kod.index("requestDismissKeyguard"), kod.index("ses.start()"))  # önce kilit, sonra dinleme
+        self.assertIn("AsistanActivity.class", self.oku("FridayWidget"))
+        self.assertIn('android:resource="@xml/widget_info"', man)
+
+    def test_yeni_izinler(self):
+        man = (self.J / "AndroidManifest.xml").read_text(encoding="utf-8")
+        self.assertIn("BIND_NOTIFICATION_LISTENER_SERVICE", man)
+        self.assertIn("ACCESS_FINE_LOCATION", man)
+        for yasak in ("permission.CAMERA", "BACKGROUND_LOCATION", "READ_MEDIA", "READ_EXTERNAL_STORAGE"):
+            self.assertNotIn(yasak, man)
+        for ad in ("BildirimDinleyici", "Konum"):  # telefondan kendiliğinden bir yere gitmez
+            for yasak in ("HttpURLConnection", "Sunucu.http", "getSharedPreferences", "FileOutputStream"):
+                self.assertNotIn(yasak, self.oku(ad))
+
+    def test_telefon_sunucunun_istedigi_komutlari_bilir(self):
+        kod, ana = self.oku("PhoneActions"), (KOK / "sunucu_ana.py").read_text(encoding="utf-8")
+        for e in set(re.findall(r'_telefon_ister\("(\w+)"', ana)):
+            self.assertIn(f'"{e}"', kod, e)
+        for soz in ("aratılıp çalınıyor", "Yol tarifi açıldı", "Telefon arka planda"):  # sunucu bu sözlere bakar
+            self.assertIn(soz, kod)
 
 
 class Dokunulmayan(unittest.TestCase):

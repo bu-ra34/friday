@@ -165,7 +165,7 @@ final class CallAgent {
         if (!granted(c, Manifest.permission.SEND_SMS)) miss.add("SMS gönderme");
         if (!granted(c, Manifest.permission.RECEIVE_SMS)) miss.add("SMS alma");
         String s = miss.isEmpty() ? "" : " Eksik izin: " + String.join(", ", miss)
-            + " (telefonda FRIDAY'i açın, uzun basın > Arama ve SMS izinleri).";
+            + " (telefonda FRIDAY'i açın, uzun basın > Telefon izinleri).";
         if (Build.VERSION.SDK_INT < 28) s += " Not: Android 9'dan eski telefonlarda arama reddedilemez.";
         return s;
     }
@@ -304,7 +304,7 @@ final class CallAgent {
         // Kisa numaralari (112 gibi) Android uygulamaya aratmaz; izin yoksa da numara tus takimina yazilir
         boolean kisa = num.replace("+", "").length() < 7, izin = granted(c, Manifest.permission.CALL_PHONE);
         if (kisa || !izin) {
-            String neden = kisa ? "" : " FRIDAY'in kendisi arasın isterseniz uygulamada Arama ve SMS izinleri'nden telefon iznini verin.";
+            String neden = kisa ? "" : " FRIDAY'in kendisi arasın isterseniz uygulamada Telefon izinleri'nden telefon iznini verin.";
             if (!pa.canStartUi()) return "Aranamadı: numara ekrana getirilemedi, telefonda FRIDAY'i açın." + neden;
             c.startActivity(new android.content.Intent(android.content.Intent.ACTION_DIAL, tel)
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));

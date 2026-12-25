@@ -133,7 +133,7 @@ final class Sunucu {
         }
     }
 
-    private static HttpURLConnection open(String method, String url, String token, String cookie, int connectMs, int readMs)
+    static HttpURLConnection open(String method, String url, String token, String cookie, int connectMs, int readMs)
             throws IOException {
         HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
         h.setRequestMethod(method);

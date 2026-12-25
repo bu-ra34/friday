@@ -228,7 +228,7 @@ class Busy(unittest.TestCase):
         self.assertIn("CALL_MOVED", pa)
         self.assertNotIn("call_audio_method", pa)
         main = (JAVA / "MainActivity.java").read_text(encoding="utf-8")
-        for needle in ("Rahatsız Etme açıkken aramaları reddet ve SMS at", "Arama ve SMS izinleri", "Meşgul modu",
+        for needle in ("Rahatsız Etme açıkken aramaları reddet ve SMS at", "Telefon izinleri", "Meşgul modu",
                        "SEND_SMS", "RECEIVE_SMS"):
             self.assertIn(needle, main)
         for gone in ("Ses testi", "Arama ses yöntemi"):

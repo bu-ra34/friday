@@ -55,8 +55,8 @@ import java.util.regex.Pattern;
  */
 public class MainActivity extends Activity {
     static final String TS_PKG = "com.tailscale.ipn";
-    static final int BG = Color.parseColor("#05070d"), CARD = Color.parseColor("#10141f"),
-        GOLD = Color.parseColor("#f5b84b"), TEXT = Color.parseColor("#e6edf3"),
+    static final int BG = Color.parseColor("#02060e"), CARD = Color.parseColor("#071321"),
+        ACCENT = Color.parseColor("#00e5ff"), TEXT = Color.parseColor("#e6edf3"),
         MUTED = Color.parseColor("#8b94a7"), OK = Color.parseColor("#4ade80"), RED = Color.parseColor("#ff6474");
     static final int REQ_MIC = 1;
 
@@ -90,52 +90,62 @@ public class MainActivity extends Activity {
         root.setBackgroundColor(BG);
         setContentView(root);
         if (savedUrl().isEmpty() && !Sunucu.paired(this)) showOnboarding(); else { showWeb(); LinkService.start(this); }
-        handleTalk(getIntent());
+        handleAction(getIntent());
     }
 
     @Override
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
         setIntent(i);
-        handleTalk(i);
+        handleAction(i);
     }
 
-    // ------------------------------------------------------------------ Sesli konusma (Ses): asistan tusu, "Hey Friday", mikrofon
+    // ------------------------------------------------------------------ Sesli konusma (Ses): uygulamadaki mikrofon dugmesi
+    // ("Hey Friday" ve asistan tusu uygulamayi acmaz, AsistanActivity panelini acar)
 
-    static final String ACTION_TALK = "com.friday.app.TALK";
-    static volatile boolean talking;
+    static final String ACTION_PHOTO = "com.friday.app.PHOTO", ACTION_CAR = "com.friday.app.CAR", ACTION_CAR_OFF = "com.friday.app.CAR_OFF";
     private Ses ses;
-    private boolean pageReady;
-    private String pendingText;
+    private boolean pageReady, homeReady;
+    private String pendingText, pendingHome;
 
-    static Intent talkIntent(Context c) {
-        return new Intent(c, MainActivity.class).setAction(ACTION_TALK)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+    /** Widget'taki kamera, araba modu: is sayfa hazir olunca baslar. */
+    private void handleAction(Intent i) {
+        String a = i == null ? null : i.getAction();
+        if (!ACTION_PHOTO.equals(a) && !ACTION_CAR.equals(a) && !ACTION_CAR_OFF.equals(a)) return;
+        i.setAction(Intent.ACTION_MAIN);  // ekran donunce yeniden baslamasin
+        if (web == null) { toast("Önce FRIDAY'e bağlanın."); return; }
+        if (ACTION_PHOTO.equals(a)) { shootAndAsk(); return; }
+        home("fridayAc('" + (ACTION_CAR.equals(a) ? "araba" : "araba_kapat") + "')");
     }
 
-    private void handleTalk(Intent i) {
-        if (i == null || !ACTION_TALK.equals(i.getAction())) return;
-        i.setAction(Intent.ACTION_MAIN);  // ekran donunce yeniden baslamasin
-        if (web == null) { Uyandirma.release(); toast("Önce FRIDAY'e bağlanın."); return; }
-        root.postDelayed(this::startTalk, 300);
+    /** Sunucu sayfasinin islevini cagirir; sayfa daha acilmadiysa Bridge.ready bekler. */
+    private void home(String code) {
+        if (homeReady) { js(code); return; }
+        if (!Sunucu.paired(this)) { toast("Bu özellik sunucudaki FRIDAY ile çalışır: Menü > Sunucuya bağlan."); return; }
+        pendingHome = code;
+        if (pageReady && !onServer) openBrain(true);  // bilgisayar sayfasinda bu ekranlar yok
     }
 
     private void startTalk() {
         if (web == null || isFinishing()) { Uyandirma.release(); return; }
-        if (ses == null) ses = new Ses(this, new Ses.Host() {
+        if (ses == null) ses = newSes();
+        Ses.talking = true;
+        Uyandirma.hold();  // mikrofonu "Hey Friday" dinleyicisinden al
+        ses.start();
+    }
+
+    private Ses newSes() {
+        return new Ses(this, new Ses.Host() {
             @Override public void heard(String t) { ask(t); }
             @Override public void listening(boolean on) { js("window.fridayMic&&fridayMic(" + on + ")"); renderBrain(on ? "Dinliyorum…" : null); }
             @Override public void talkEnded(String why) {
-                talking = false;
+                Ses.talking = false;
                 pendingText = null;
                 Uyandirma.release();
                 renderBrain(null);
                 if (!why.isEmpty()) toast(why);
             }
         });
-        talking = true;
-        Uyandirma.hold();  // mikrofonu "Hey Friday" dinleyicisinden al
-        ses.start();
     }
 
     private void js(String code) { if (web != null) web.evaluateJavascript(code, null); }
@@ -177,8 +187,9 @@ public class MainActivity extends Activity {
 
     private void openBrain(boolean server) {
         if (web == null) return;
+        server |= pendingHome != null;  // fotograf / araba modu sunucu sayfasinda
         onServer = server;
-        pageReady = false;
+        pageReady = homeReady = false;
         hideError();
         if (server) Sunucu.restoreCookie(this);
         web.loadUrl(server ? Sunucu.url(this) : savedUrl());
@@ -248,7 +259,7 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("Varsayılan asistan")
             .setMessage(isAssistant() ? "FRIDAY şu an bu telefonun dijital asistanı ✓"
                 : "Açılan ekranda \"Dijital asistan uygulaması\" (bazı telefonlarda \"Cihaz yardımı uygulaması\") satırına dokunup "
-                    + "FRIDAY'i seçin. Sonra ana ekran tuşuna uzun basınca ya da alt köşeden içeri kaydırınca FRIDAY dinlemeye başlar. "
+                    + "FRIDAY'i seçin. Sonra ana ekran tuşuna uzun basınca ya da alt köşeden içeri kaydırınca konuşma paneli açılır. "
                     + "Güç tuşuna uzun basmayı da bu asistana bağlamak telefonun markasına göre ayrı bir ayardır.")
             .setPositiveButton("Ayarı aç", (d, w) -> {
                 for (String a : new String[]{Settings.ACTION_VOICE_INPUT_SETTINGS, "android.settings.MANAGE_DEFAULT_APPS_SETTINGS",
@@ -268,7 +279,7 @@ public class MainActivity extends Activity {
             d.dismiss();
             if (i == 0) return;
             new AlertDialog.Builder(this).setTitle("Hey Friday açıldı")
-                .setMessage("Cümleye \"Hey Friday\" diye başlayın, dinlemeye başlayınca isteğinizi söyleyin. Tanıma telefonun içinde "
+                .setMessage("\"Hey Friday\" deyin; ekranın altında logo çıkınca isteğinizi söyleyin. Uygulama açılmaz. Uyandırma telefonun içinde "
                     + "yapılır, ses hiçbir yere gönderilmez.\n\n"
                     + "• Mikrofon sürekli dinlediği için pil kullanır; az kullansın isterseniz \"Yalnız şarjdayken\"i seçin.\n"
                     + "• Ekran kilitliyse önce kilidi açmanız istenir.\n"
@@ -300,11 +311,11 @@ public class MainActivity extends Activity {
 
     /** Uzun aradan sonra: bilgisayar acilmis / kapanmis olabilir. Arka planda bakilir, yalniz degistiyse sayfa degisir. */
     private void recheckBrain() {
-        if (talking || !Sunucu.paired(this) || !Sunucu.mode(this).equals(Sunucu.AUTO) || savedUrl().isEmpty()) return;
+        if (Ses.talking || !Sunucu.paired(this) || !Sunucu.mode(this).equals(Sunucu.AUTO) || savedUrl().isEmpty()) return;
         final boolean was = onServer;
         new Thread(() -> {
             boolean s = Sunucu.useServer(this);
-            if (s != was) runOnUiThread(() -> { if (!talking && onServer == was) openBrain(s); });
+            if (s != was) runOnUiThread(() -> { if (!Ses.talking && onServer == was) openBrain(s); });
         }, "friday-which").start();
     }
 
@@ -328,7 +339,9 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ Arka plan izinleri (bir kez aciklanir)
 
-    static final String[] SETUP = {"overlay", "battery", "access"};
+    static final String[] SETUP = {"overlay", "battery", "access", "notif"};
+    /** Magaza disi uygulamada Android 13+ bu iki izni once kilitli tutar. */
+    private static final String GRI = "Gri / açılmıyorsa: Ayarlar > Uygulamalar > FRIDAY > ⋮ > \"Kısıtlanmış ayarlara izin ver\", sonra tekrar deneyin.";
 
     private boolean setupOk(String k) {
         switch (k) {
@@ -337,6 +350,7 @@ public class MainActivity extends Activity {
                 PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
                 return pm == null || pm.isIgnoringBatteryOptimizations(getPackageName());
             }
+            case "notif": return BildirimDinleyici.enabled(this);
             default: return FridayAccess.enabled(this);
         }
     }
@@ -345,6 +359,7 @@ public class MainActivity extends Activity {
         switch (k) {
             case "overlay": return "Arka planda uygulama açma";
             case "battery": return "Pil kısıtlaması";
+            case "notif": return "Bildirimleri okuma";
             default: return "WhatsApp mesajı gönderme";
         }
     }
@@ -356,10 +371,13 @@ public class MainActivity extends Activity {
                 + "Açılan listede FRIDAY'i bulup izni açın.";
             case "battery": return "Android pil tasarrufu, ekran kapalıyken FRIDAY'in bilgisayarla bağlantısını kesebilir. "
                 + "Komutlar her zaman ulaşsın diye FRIDAY'i pil kısıtlamasından muaf tutun.";
+            case "notif": return "\"WhatsApp'tan ne geldi?\" diye sorunca FRIDAY bildirimlerinizi okuyabilsin diye Android \"Bildirim "
+                + "erişimi\" izni istiyor. Bildirimlere yalnız siz sorunca bakılır; cevap da yalnız siz söyleyince yazılır. Şifre ve "
+                + "doğrulama kodları gizlenir.\n\nAçılan listede FRIDAY'i açın. " + GRI;
             default: return "FRIDAY bilgisayardan gelen komutlarla telefonunuzu sizin yerinize kullanabilsin (WhatsApp / "
                 + "Instagram mesajı, ekrana bakma, dokunma, yazma) diye Erişilebilirlik ayarlarında \"FRIDAY telefon kontrolü\"nü "
                 + "açın. Yalnız bilgisayardan bir komut çalışırken ekranı okur ve kullanır.\n\n"
-                + "Gri / açılmıyorsa: Ayarlar > Uygulamalar > FRIDAY > ⋮ > \"Kısıtlanmış ayarlara izin ver\", sonra tekrar deneyin.";
+                + GRI;
         }
     }
 
@@ -368,6 +386,7 @@ public class MainActivity extends Activity {
         if (k.equals("overlay")) i = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()));
         else if (k.equals("battery")) i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
             Uri.parse("package:" + getPackageName()));
+        else if (k.equals("notif")) i = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
         else i = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
         try { startActivity(i); }
         catch (ActivityNotFoundException e) {
@@ -415,7 +434,7 @@ public class MainActivity extends Activity {
         col.setPadding(dp(22), dp(36), dp(22), dp(28));
         sv.addView(col);
 
-        TextView title = text("FRIDAY", 34, GOLD, true);
+        TextView title = text("FRIDAY", 34, ACCENT, true);
         title.setLetterSpacing(0.25f);
         title.setGravity(Gravity.CENTER);
         col.addView(title);
@@ -588,7 +607,7 @@ public class MainActivity extends Activity {
             @Override
             public void onPageStarted(WebView v, String url, android.graphics.Bitmap icon) {
                 pageHost = hostOf(url);
-                pageReady = false;
+                pageReady = homeReady = false;
             }
 
             @Override
@@ -630,6 +649,19 @@ public class MainActivity extends Activity {
         web.setWebChromeClient(new WebChromeClient() {
             @Override
             public void onPermissionRequest(PermissionRequest r) { runOnUiThread(() -> handleWebPermission(r)); }
+
+            /** Sayfadaki atac / fotograf dugmesi: kamera, galeri ya da dosya secici. */
+            @Override
+            public boolean onShowFileChooser(WebView v, android.webkit.ValueCallback<Uri[]> cb, FileChooserParams p) {
+                if (!trusted()) return false;
+                if (fileCb != null) fileCb.onReceiveValue(null);
+                fileCb = cb;
+                boolean images = false, other = false;
+                for (String t : p.getAcceptTypes()) if (t.startsWith("image/")) images = true; else if (!t.isEmpty()) other = true;
+                if (p.isCaptureEnabled()) { shoot(REQ_CAMERA); return true; }
+                pick(Dosya.picker(images && !other, p.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE), REQ_FILE);
+                return true;
+            }
         });
         web.setOnLongClickListener(v -> { showMenu(); return true; });
         if (phone == null) phone = new PhoneActions(this, this);
@@ -651,6 +683,65 @@ public class MainActivity extends Activity {
         }
     }
 
+    // ------------------------------------------------------------------ Fotograf / dosya gonderme
+
+    static final int REQ_FILE = 11, REQ_CAMERA = 12, REQ_ASK_PHOTO = 13;
+    private android.webkit.ValueCallback<Uri[]> fileCb;
+    private java.io.File photo;
+
+    /** Kamera acikken Android uygulamayi bellekten atabilir: cekilen fotografin yeri kalsin. */
+    @Override
+    protected void onSaveInstanceState(Bundle b) {
+        super.onSaveInstanceState(b);
+        if (photo != null) b.putString("photo", photo.getPath());
+    }
+
+    @Override
+    protected void onRestoreInstanceState(Bundle b) {
+        super.onRestoreInstanceState(b);
+        String p = b.getString("photo");
+        if (p != null && photo == null) photo = new java.io.File(p);
+    }
+
+    private void pick(Intent i, int req) {
+        try { startActivityForResult(i, req); }
+        catch (ActivityNotFoundException e) { filesDone(null); toast("Telefonda bunun için uygulama bulunamadı."); }
+    }
+
+    private void shoot(int req) {
+        try { photo = Dosya.newPhoto(this); pick(Dosya.camera(this, photo), req); }
+        catch (java.io.IOException e) { filesDone(null); toast("Kamera açılamadı: " + e.getMessage()); }
+    }
+
+    /** Widget'taki kamera: ceker, sayfaya ek olarak koyar; soru yazilir ya da soylenir. */
+    private void shootAndAsk() { shoot(REQ_ASK_PHOTO); }
+
+    private void filesDone(Uri[] u) {
+        if (fileCb != null) fileCb.onReceiveValue(u);
+        fileCb = null;
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req != REQ_FILE && req != REQ_CAMERA && req != REQ_ASK_PHOTO) return;
+        final java.io.File f = photo;
+        if (res != RESULT_OK || req != REQ_FILE && (f == null || f.length() == 0)) { filesDone(null); return; }
+        new Thread(() -> {  // kucultme: buyuk fotografta yarim saniye kadar
+            try {
+                if (req == REQ_ASK_PHOTO) {
+                    String b64 = android.util.Base64.encodeToString(Dosya.read(Dosya.shrink(this, Uri.fromFile(f))), android.util.Base64.NO_WRAP);
+                    runOnUiThread(() -> home("fridayFoto('" + b64 + "')"));
+                    return;
+                }
+                Uri[] u = Dosya.picked(this, req == REQ_CAMERA ? new Intent().setData(Uri.fromFile(f)) : data);
+                runOnUiThread(() -> filesDone(u));
+            } catch (Exception e) {
+                runOnUiThread(() -> { filesDone(null); toast("Fotoğraf hazırlanamadı: " + e.getMessage()); });
+            }
+        }, "friday-photo").start();
+    }
+
     /** Bilgisayar sayfasi acilamadi: otomatikteyse sunucuya gec. true = gecildi, hata gosterme. */
     private boolean pcFailed() {
         if (onServer || !Sunucu.paired(this) || !Sunucu.mode(this).equals(Sunucu.AUTO)) return false;
@@ -662,8 +753,10 @@ public class MainActivity extends Activity {
     /** Ekranin ustundeki anahtar: "Aramalari FRIDAY cevaplasin" + durum/neden + "Rahatsiz Etme acikken otomatik".
      *  ACIK: WhatsApp aramalarini PC'deki FRIDAY cevaplar, hucresel aramalar reddedilip arayana SMS gider.
      *  KAPALI: hicbir arama cevaplanmaz, Rahatsiz Etme acik olsa bile. */
+    private LinearLayout bar;
+
     private View answerBar() {
-        LinearLayout bar = new LinearLayout(this);
+        bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.VERTICAL);
         bar.setBackgroundColor(CARD);
         bar.setPadding(dp(16), dp(8), dp(12), dp(6));
@@ -776,6 +869,41 @@ public class MainActivity extends Activity {
             return phone.run(action, arg);
         }
 
+        /** run'in sayfayi bekletmeyen hali: sonuc fridaySonuc(no, metin) ile doner. */
+        @JavascriptInterface
+        public void start(String no, String action, String arg) {
+            if (!trusted()) return;
+            new Thread(() -> {
+                String r;
+                synchronized (phone) { r = phone.run(action, arg); }
+                runOnUiThread(() -> js("window.fridaySonuc&&fridaySonuc(" + org.json.JSONObject.quote(no) + ","
+                    + org.json.JSONObject.quote(String.valueOf(r)) + ")"));
+            }, "friday-page-cmd").start();
+        }
+
+        /** Sunucu sayfasinin ana ekrani hazir: bekleyen is (widget'tan fotograf, araba modu) baslar. */
+        @JavascriptInterface
+        public void ready() {
+            if (trusted()) runOnUiThread(() -> { homeReady = true; if (pendingHome != null) { js(pendingHome); pendingHome = null; } });
+        }
+
+        /** Araba modu: ekran acik kalir. */
+        @JavascriptInterface
+        public void car(boolean on) {
+            if (!trusted()) return;
+            runOnUiThread(() -> {
+                if (on) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                if (bar != null) bar.setVisibility(on ? View.GONE : View.VISIBLE);
+            });
+        }
+
+        /** Araba modu: yazilan / dugmeyle istenen cevap da sesli okunur (konusma surerken cevabi zaten Ses okur). */
+        @JavascriptInterface
+        public void say(String text) {
+            if (trusted()) runOnUiThread(() -> { if (ses == null) ses = newSes(); ses.sayOnly(String.valueOf(text)); });
+        }
+
         /** Sunucu sayfasindaki mikrofon dugmesi: konusmayi baslatir / bitirir. */
         @JavascriptInterface
         public void talk() {
@@ -822,7 +950,7 @@ public class MainActivity extends Activity {
         col.setPadding(dp(22), dp(40), dp(22), dp(28));
         sv.addView(col);
         String[] e = LinkService.explain(kind);
-        col.addView(text(e[0], 26, GOLD, true));
+        col.addView(text(e[0], 26, ACCENT, true));
         TextView t = text(e[1], 16, TEXT, false);
         t.setPadding(0, dp(14), 0, dp(10));
         col.addView(t);
@@ -894,7 +1022,8 @@ public class MainActivity extends Activity {
         String[] items = {srv ? "Hangi FRIDAY cevaplasın?" : "Sunucuya bağlan (bilgisayar kapalıyken)",
             "Varsayılan asistan yap" + (isAssistant() ? " ✓" : ""),
             "\"Hey Friday\" ile uyanma: " + (wake.equals(Uyandirma.ON) ? "AÇIK" : wake.equals(Uyandirma.CHARGE) ? "ŞARJDAYKEN" : "KAPALI"),
-            "Yenile", "Adresi düzenle", "Tailscale'i aç", "Arka plan izinleri", "Arama ve SMS izinleri",
+            "Ana ekrana FRIDAY widget'ı ekle", "Bildirimleri okuma izni: " + (setupOk("notif") ? "AÇIK" : "KAPALI"),
+            "Yenile", "Adresi düzenle", "Tailscale'i aç", "Arka plan izinleri", "Telefon izinleri",
             "Meşgul modu: " + (prefs.getBoolean(CallAgent.K_BUSY, false) ? "AÇIK" : "KAPALI"),
             (prefs.getBoolean(CallAgent.K_DND, true) ? "✓  " : "✗  ")
                 + "Rahatsız Etme açıkken aramaları reddet ve SMS at",
@@ -903,7 +1032,12 @@ public class MainActivity extends Activity {
             if (n == 0) { if (srv) chooseBrain(); else askServer(); return; }
             if (n == 1) { assistantSetup(); return; }
             if (n == 2) { wakeSetup(); return; }
-            int i = n - 3;
+            if (n == 3) {
+                if (!FridayWidget.pin(this)) toast("Ana ekranda boş yere uzun basın > Widget'lar > FRIDAY.");
+                return;
+            }
+            if (n == 4) { openSetup("notif"); return; }
+            int i = n - 5;
             if (i == 0) loadFriday();
             else if (i == 1) editUrl();
             else if (i == 2) { if (tailscaleInstalled()) openTailscale(); else installTailscale(); }
@@ -925,7 +1059,7 @@ public class MainActivity extends Activity {
 
     static final int REQ_CALL = 2;
     static final int REQ_ALL = 3;
-    static final String K_PERMS = "perms_v17";  // tek "Izinleri ver" akisi: yeni izin (1.7: arama yapma) gelince bir kez gosterilir
+    static final String K_PERMS = "perms_v18";  // tek "Izinleri ver" akisi: yeni izin (1.8: konum) gelince bir kez gosterilir
     static final String[] CALL_PERMS = {Manifest.permission.ANSWER_PHONE_CALLS,
         Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_CALL_LOG,
         Manifest.permission.SEND_SMS, Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS,
@@ -941,6 +1075,7 @@ public class MainActivity extends Activity {
             if (p.equals(Manifest.permission.ANSWER_PHONE_CALLS) && android.os.Build.VERSION.SDK_INT < 26) continue;
             if (!want.contains(p)) want.add(p);
         }
+        if (all) { want.add(Manifest.permission.ACCESS_COARSE_LOCATION); want.add(Manifest.permission.ACCESS_FINE_LOCATION); }
         java.util.List<String> need = new java.util.ArrayList<>();
         for (String p : want) if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) need.add(p);
         return need;
@@ -948,7 +1083,7 @@ public class MainActivity extends Activity {
 
     /** "Izinleri ver": once ne icin oldugu tek ekranda aciklanir, sonra TUM izinler tek istekte (Android sirayla
      *  sorar). Ilk acilista bir kez kendiliginden, ayrica eslestirme ekraninda (③) ve uzun basma menusunde
-     *  ("Arama ve SMS izinleri"). */
+     *  ("Telefon izinleri"). */
     private void askAllPerms() {
         prefs.edit().putBoolean(K_PERMS, true).apply();
         java.util.List<String> need = missingPerms(true);
@@ -962,8 +1097,9 @@ public class MainActivity extends Activity {
             .setMessage("FRIDAY'in telefonda tam çalışması için birkaç izin gerekiyor; Android her birini sırayla "
                 + "soracak.\n\n"
                 + "• Mikrofon: sesli komut\n"
-                + "• Bildirimler: hatırlatma ve arama özetleri\n"
-                + "Arama ve SMS izinleri — meşgulken (meşgul modu ya da Rahatsız Etme) gelen aramayı FRIDAY birkaç "
+                + "• Bildirimler: hatırlatma, sabah özeti ve arama özetleri\n"
+                + "• Konum: \"en yakın eczane nerede\" gibi sorular için; yalnız sorunca bakılır, kaydedilmez\n"
+                + "Telefon izinleri — meşgulken (meşgul modu ya da Rahatsız Etme) gelen aramayı FRIDAY birkaç "
                 + "çalıştan sonra reddeder ve arayana tek bir SMS atar: \"" + SmsAgent.smsText(this) + "\" Arayan "
                 + "SMS'le cevap verirse FRIDAY kısa bir yazışmayla not alır (en çok 5 mesaj, 1 saat) ve size özetler.\n"
                 + "• Telefon: çalan aramayı görmek ve reddetmek, \"annemi ara\" deyince aramak (siz konuşursunuz)\n"
@@ -993,7 +1129,7 @@ public class MainActivity extends Activity {
         }
         if (denied.isEmpty()) { toast("İzinler verildi ✓ " + CallAgent.busyStatus(this)); return; }
         String msg = "Verilmeyen izinler: " + android.text.TextUtils.join(", ", denied) + ". İlgili özellikler "
-            + "bunlar olmadan çalışmaz; uzun basma menüsü > \"Arama ve SMS izinleri\" ile tekrar isteyebilirsiniz.";
+            + "bunlar olmadan çalışmaz; Menü > \"Telefon izinleri\" ile tekrar isteyebilirsiniz.";
         if (!blocked) { toast(msg); return; }
         new AlertDialog.Builder(this).setTitle("Bazı izinler verilmedi")
             .setMessage(msg + "\n\nAndroid bunları artık sormuyor: Ayarlar > Uygulamalar > FRIDAY > İzinler'den açın.")
@@ -1008,6 +1144,7 @@ public class MainActivity extends Activity {
 
     private static String permLabel(String p) {
         if (p.endsWith("RECORD_AUDIO")) return "Mikrofon";
+        if (p.endsWith("LOCATION")) return "Konum";
         if (p.endsWith("POST_NOTIFICATIONS")) return "Bildirimler";
         if (p.endsWith("CONTACTS")) return "Kişiler";
         if (p.endsWith("CALL_LOG")) return "Arama kayıtları";
@@ -1043,7 +1180,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        if (ses != null) { ses.close(); talking = false; Uyandirma.release(); }
+        if (ses != null) { ses.close(); Ses.talking = false; Uyandirma.release(); }
         destroyWeb();
         if (phone != null) phone.close();
         super.onDestroy();
@@ -1097,7 +1234,7 @@ public class MainActivity extends Activity {
         GradientDrawable g = new GradientDrawable();
         g.setColor(CARD);
         g.setCornerRadius(dp(16));
-        g.setStroke(dp(1), Color.parseColor("#3a2f17"));
+        g.setStroke(dp(1), Color.parseColor("#143a52"));
         c.setBackground(g);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.bottomMargin = dp(16);
@@ -1111,11 +1248,11 @@ public class MainActivity extends Activity {
         b.setAllCaps(false);
         b.setTextSize(16);
         b.setTypeface(Typeface.DEFAULT_BOLD);
-        b.setTextColor(primary ? BG : GOLD);
+        b.setTextColor(primary ? BG : ACCENT);
         b.setMinHeight(dp(52));
         GradientDrawable g = new GradientDrawable();
         g.setCornerRadius(dp(12));
-        if (primary) g.setColor(GOLD); else { g.setColor(Color.TRANSPARENT); g.setStroke(dp(1), GOLD); }
+        if (primary) g.setColor(ACCENT); else { g.setColor(Color.TRANSPARENT); g.setStroke(dp(1), ACCENT); }
         b.setBackground(g);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.topMargin = dp(10);

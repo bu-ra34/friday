@@ -367,16 +367,21 @@ def _check_model(name):
 def chat(messages, tools=None, on_text=None, on_think=None, cancelled=lambda: False, effort=None, session=None):
     """friday.chat_once'ın Claude karşılığı: {"role","content"[, "tool_calls"]}. on_text yalnız görünen metni alır.
     cancelled() True olursa süreç kapatılır ve o ana kadarki metin döner (turn._respond Durdur'u kendisi işler).
-    session (yalnız sunucu modu): {"args": oturum bayrakları, "rows": gönderilecek yeni satırlar}. Konuşma o Claude Code
-    oturumunda sürer; cevabın kimliği session["uuid"], cevaplayan model session["model"] olarak yazılır."""
+    session (yalnız sunucu modu): {"args": oturum bayrakları, "rows": gönderilecek yeni satırlar, "ekler": son mesajın
+    fotoğraf/belge blokları (sunucu_ekler.bloklar)}. Konuşma o Claude Code oturumunda sürer; cevabın kimliği session["uuid"], cevaplayan model session["model"] olarak yazılır."""
     if not enabled():
         raise ClaudeError("off")
     exe = check()
     WORK.mkdir(parents=True, exist_ok=True)
     sysfile, errfile = WORK / "sistem.txt", WORK / "hata.log"
     sysfile.write_text(system_text(messages, tools), encoding="utf-8")
-    data = prompt_text(session["rows"] if session else messages).encode("utf-8")
+    text = prompt_text(session["rows"] if session else messages)
     args = [a for a in ARGS if a != "--no-session-persistence"] + list(session["args"]) if session else ARGS
+    if session and session.get("ekler"):  # fotoğraf / PDF: metinle birlikte içerik blokları olarak, tek satır JSON
+        args = [*args, "--input-format", "stream-json"]
+        text = json.dumps({"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": text},
+                                                                                  *session["ekler"]]}}) + "\n"
+    data = text.encode("utf-8")
     with open(errfile, "wb") as err:
         p = _popen([exe, *args, *(("--model", MODEL) if MODEL else ()), *(("--effort", EFFORT[effort]) if effort in EFFORT else ()),
                     "--system-prompt-file", str(sysfile)], stdin=subprocess.PIPE, stderr=err)

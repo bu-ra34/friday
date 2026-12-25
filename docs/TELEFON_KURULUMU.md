@@ -94,7 +94,7 @@ Tek tık kurulum bir adımda takılırsa (ör. şirket bilgisayarında yönetici
 2. **VB-Audio Virtual Cable** (ücretsiz): https://vb-audio.com/Cable/ > VBCABLE_Driver_Pack indirin, `VBCABLE_Setup_x64.exe`'yi **yönetici olarak** kurun, bilgisayarı yeniden başlatın.
 3. Python paketleri: `python -m pip install soundcard pywinauto sounddevice numpy psutil` (hoparlör dinleme ve pencere otomasyonu).
 4. **WhatsApp'ın mikrofonu:** Ayarlar > Sistem > Ses > **Ses karıştırıcı** > WhatsApp > Giriş cihazı = **CABLE Output (VB-Audio Virtual Cable)**. (WhatsApp'ın kendi Ayarlar > Sesli ve görüntülü bölümünden de seçilebilir.) Varsayılan mikrofonunuzu değiştirmeyin.
-5. **Telefonda:** FRIDAY uygulamasında uzun basma menüsü > **Arama ve SMS izinleri**.
+5. **Telefonda:** FRIDAY uygulamasında Menü > **Telefon izinleri**.
 
 Ayarlar `data/wacall.json` dosyasındadır: `"mode": "off"` WhatsApp aramalarını tamamen kapatır, `"delay"` gelen WhatsApp aramasını kaç saniye sonra cevaplayacağını belirler.
 

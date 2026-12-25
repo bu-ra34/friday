@@ -77,7 +77,7 @@ final class PhoneActions {
 
     /** Activity baslatilabilir mi? Android 10+ arka plan kisiti: FRIDAY on planda degilse overlay izni sart. */
     boolean canStartUi() {
-        return Build.VERSION.SDK_INT < 29 || MainActivity.inForeground || Settings.canDrawOverlays(act);
+        return Build.VERSION.SDK_INT < 29 || MainActivity.inForeground || AsistanActivity.visible || Settings.canDrawOverlays(act);
     }
 
     void close() {
@@ -99,6 +99,13 @@ final class PhoneActions {
             if (Looper.myLooper() == Looper.getMainLooper()) return "Bu telefon komutu ana iş parçacığında çalıştırılamaz.";
             try { return CallAgent.dialCommand(this, act, s); }
             catch (Throwable t) { return "Aranamadı: " + t.getClass().getSimpleName() + "."; }
+        }
+        if (a.equals("location") || a.equals("notifications") || a.equals("notif_reply") || a.equals("now_playing")) {
+            if (Looper.myLooper() == Looper.getMainLooper()) return "Bu telefon komutu ana iş parçacığında çalıştırılamaz.";
+            try {
+                return a.equals("location") ? Konum.get(act) : a.equals("notifications") ? BildirimDinleyici.list(act, s)
+                    : a.equals("now_playing") ? BildirimDinleyici.nowPlaying(act) : BildirimDinleyici.reply(act, s);
+            } catch (Throwable t) { return "Hata: " + t.getClass().getSimpleName() + ": " + t.getMessage(); }
         }
         if (a.equals("whatsapp") || SCREEN_ACTIONS.contains(a)) {
             if (Looper.myLooper() == Looper.getMainLooper()) return "Bu telefon komutu ana iş parçacığında çalıştırılamaz.";
@@ -133,13 +140,18 @@ final class PhoneActions {
             case "tts": return speak(s);
             case "brightness": return brightness(s);
             case "wifi": return wifi();
+            case "media": return media(s);
+            case "play_search": return playSearch(s);
+            case "navigate": return navigate(s);
+            case "maps": return maps(s);
+            case "car_mode": return carMode(s);
             case "status": return battery() + "\n" + volume("") + "\n" + wifi();
             case "sync": return "Hafıza eşitleme yalnız Termux köprüsüyle çalışır.";
             default:
                 return "Bilinmeyen telefon komutu: '" + a + "'. Desteklenenler: open_app, open_url, whatsapp, instagram, "
                     + "screen, tap, type, back, home, recents, scroll, wait, alarm, timer, "
                     + "flashlight, volume, battery, notify, clipboard, get_clipboard, vibrate, ring, tts, brightness, "
-                    + "wifi, status, call, dial, contact, busy.";
+                    + "wifi, status, call, dial, contact, busy, media, play_search, location, navigate, maps, notifications, notif_reply, car_mode.";
         }
     }
 
@@ -240,6 +252,87 @@ final class PhoneActions {
         }
         act.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(u)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         return "Açıldı: " + u;
+    }
+
+    // ------------------------------------------------------------------ Muzik, harita, araba modu
+
+    static final String SPOTIFY = "com.spotify.music";
+
+    /** O an calan uygulamaya (Spotify, YouTube Music...) kulaklik dugmesi gibi komut verir; ekrana gelmez. */
+    private String media(String key) {
+        AudioManager am = (AudioManager) act.getSystemService(Context.AUDIO_SERVICE);
+        int code;
+        String said;
+        switch (key.toLowerCase(Locale.ROOT)) {
+            case "up": am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI); return "Ses açıldı.";
+            case "down": am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI); return "Ses kısıldı.";
+            case "mute": am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_TOGGLE_MUTE, AudioManager.FLAG_SHOW_UI); return "Müzik sesi kapatıldı / açıldı.";
+            case "play": code = android.view.KeyEvent.KEYCODE_MEDIA_PLAY; said = "Müzik devam ediyor."; break;
+            case "pause": code = android.view.KeyEvent.KEYCODE_MEDIA_PAUSE; said = "Müzik durduruldu."; break;
+            case "playpause": code = android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE; said = "Oynat / duraklat yapıldı."; break;
+            case "next": code = android.view.KeyEvent.KEYCODE_MEDIA_NEXT; said = "Sonraki şarkıya geçildi."; break;
+            case "previous": code = android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS; said = "Önceki şarkıya dönüldü."; break;
+            case "wake_spotify":  // arka planda uyandir: Spotify hesabinin cihaz listesinde gorunsun
+                for (int a : new int[]{android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP})
+                    act.sendOrderedBroadcast(new Intent(Intent.ACTION_MEDIA_BUTTON).setPackage(SPOTIFY).putExtra(Intent.EXTRA_KEY_EVENT,
+                        new android.view.KeyEvent(a, android.view.KeyEvent.KEYCODE_MEDIA_PLAY)), null);
+                return "Spotify uyandırılıyor.";
+            default: return "Geçersiz işlem.";
+        }
+        am.dispatchMediaKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, code));
+        am.dispatchMediaKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, code));
+        return said;
+    }
+
+    /** Spotify (yoksa telefonun muzik uygulamasi) araya sozu alip calar; hesap baglantisi gerekmez. */
+    private String playSearch(String q) {
+        if (q.isEmpty()) return "Ne çalayım, Efendim?";
+        if (!canStartUi()) return NO_OVERLAY;
+        Intent i = new Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            .putExtra(android.provider.MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+            .putExtra(android.app.SearchManager.QUERY, q);
+        PackageManager pm = act.getPackageManager();
+        if (i.setPackage(SPOTIFY).resolveActivity(pm) == null && i.setPackage(null).resolveActivity(pm) == null)
+            return "Telefonda aratıp çalabilecek bir müzik uygulaması yok.";
+        act.startActivity(i);
+        return "Telefondaki müzik uygulamasında aratılıp çalınıyor: " + q;
+    }
+
+    private static final String MAPS = "com.google.android.apps.maps";
+
+    private String map(String uri, String fallback, String ok) {
+        if (!canStartUi()) return NO_OVERLAY;
+        PackageManager pm = act.getPackageManager();
+        Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(uri)).setPackage(MAPS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        if (i.resolveActivity(pm) == null) i = new Intent(Intent.ACTION_VIEW, Uri.parse(fallback)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        if (i.resolveActivity(pm) == null) return "Telefonda harita uygulaması yok.";
+        act.startActivity(i);
+        return ok;
+    }
+
+    /** "adres" ya da "enlem,boylam|ad": yol tarifi. */
+    private String navigate(String arg) {
+        int bar = arg.indexOf('|');
+        String to = (bar >= 0 ? arg.substring(0, bar) : arg).trim(), name = bar >= 0 ? arg.substring(bar + 1).trim() : "";
+        if (to.isEmpty()) return "Nereye, Efendim?";
+        boolean point = to.matches("-?\\d+\\.\\d+,-?\\d+\\.\\d+");
+        return map("google.navigation:q=" + (point ? to : Uri.encode(to)),
+            "geo:0,0?q=" + (point ? to + (name.isEmpty() ? "" : "(" + Uri.encode(name) + ")") : Uri.encode(to)),
+            "Yol tarifi açıldı: " + (name.isEmpty() ? to : name) + ".");
+    }
+
+    private String maps(String q) {
+        if (q.isEmpty()) return "Haritada ne arayayım, Efendim?";
+        String u = "geo:0,0?q=" + Uri.encode(q);
+        return map(u, u, "Haritada açıldı: " + q + ".");
+    }
+
+    private String carMode(String arg) {
+        if (!canStartUi()) return NO_OVERLAY;
+        boolean on = truthy(arg.isEmpty() ? "on" : arg);
+        act.startActivity(new Intent(act, MainActivity.class).setAction(on ? MainActivity.ACTION_CAR : MainActivity.ACTION_CAR_OFF)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+        return on ? "Araba modu açıldı." : "Araba modu kapandı.";
     }
 
     // ------------------------------------------------------------------ WhatsApp mesaji ("kisi|mesaj")
@@ -706,7 +799,7 @@ final class PhoneActions {
     // ------------------------------------------------------------------ Bildirim / titresim / pano / konusma
 
     private String notify(String arg) {
-        String title = "FRIDAY (PC)", text = arg;
+        String title = "FRIDAY", text = arg;
         int bar = arg.indexOf('|');
         if (bar >= 0) { title = arg.substring(0, bar).trim(); text = arg.substring(bar + 1).trim(); }
         if (Build.VERSION.SDK_INT >= 33
@@ -724,7 +817,8 @@ final class PhoneActions {
         }
         nb.setSmallIcon(R.mipmap.ic_launcher).setContentTitle(title.isEmpty() ? "FRIDAY" : title)
             .setContentText(text.isEmpty() ? " " : text).setStyle(new Notification.BigTextStyle().bigText(text))
-            .setAutoCancel(true);
+            .setAutoCancel(true).setContentIntent(android.app.PendingIntent.getActivity(act, 5, new Intent(act, MainActivity.class),
+                android.app.PendingIntent.FLAG_IMMUTABLE | android.app.PendingIntent.FLAG_UPDATE_CURRENT));
         nm.notify((int) (System.currentTimeMillis() & 0x7fffffff), nb.build());
         return "Bildirim gönderildi.";
     }

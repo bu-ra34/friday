@@ -370,7 +370,9 @@ class _Server(ThreadingHTTPServer):
     block_on_close = False  # kapanışta açık olay akışlarının (sonsuz) bitmesi beklenmesin
     # Windows'ta SO_REUSEADDR kullanımdaki bir portu da bağlatıyor: "port dolu" anlaşılamaz, iki sunucu aynı portu
     # paylaşırdı. Tersine SO_EXCLUSIVEADDRUSE başka bir sürecin bizim portumuzu ele geçirmesini engeller.
-    allow_reuse_address = False
+    # Linux'ta tersi: yeniden başlatınca eski bağlantıların kalıntısı (TIME_WAIT) portu bir dakika kadar dolu gösterir;
+    # SO_REUSEADDR yalnız bunu geçer, dinleyen bir süreç varsa port yine dolu sayılır.
+    allow_reuse_address = os.name != "nt"
 
     def server_bind(self):
         if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):

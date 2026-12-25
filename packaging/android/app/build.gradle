@@ -8,7 +8,7 @@ android {
         applicationId "com.friday.app"
         minSdk 24
         targetSdk 34
-        versionCode 17  // her yeni APK'da bir artirin (Android eski koda guncellemeyi reddeder)
+        versionCode 18  // her yeni APK'da bir artirin (Android eski koda guncellemeyi reddeder)
         versionName fridayVersion
         // Bos = ilk acilista esleştirme ekrani (QR / yapistir). -PfridayUrl=... ile sabit adres gomulebilir.
         buildConfigField "String", "DEFAULT_URL", "\"${project.findProperty('fridayUrl') ?: ''}\""

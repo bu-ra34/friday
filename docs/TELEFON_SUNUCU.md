@@ -43,13 +43,17 @@ Sonra aynı menüde **Hangi FRIDAY cevaplasın?**: Otomatik, Hep bilgisayar, Hep
 ## 4. Varsayılan asistan
 
 Menü > **Varsayılan asistan yap** > açılan ekranda **Dijital asistan uygulaması** > FRIDAY. Ana ekran tuşuna uzun basınca (ya
-da alt köşeden kaydırınca) FRIDAY dinlemeye başlar, cevabı sesli okur ve yeniden dinler. Ses gelmeyince biter.
+da alt köşeden kaydırınca) ekranın altında **konuşma paneli** açılır: logo çıkar, dinler, cevabı yazar ve sesli okur, sonra
+kendiliğinden kapanır. FRIDAY uygulaması açılmaz, arkadaki uygulama yerinde kalır. FRIDAY bir şey sorarsa bir kez daha dinler.
+Cevaba dokunursan panel açık kalır; "Uygulamada aç" sohbeti açar. Uygulamanın içindeki mikrofon düğmesi eskisi gibi sürekli
+konuşma içindir.
 Güç tuşunun hangi asistanı açacağı telefonun markasına bağlıdır; bazılarında yalnız kendi asistanı seçilebilir.
 
 ## 5. "Hey Friday"
 
 Menü > **"Hey Friday" ile uyanma**: Kapalı (varsayılan), Açık, Yalnız şarjdayken.
 
+- Aynı konuşma panelini açar; uygulama açılmaz.
 - Yalnız cümle "Hey Friday" ile **başlarsa** uyanır; ad cümlenin içinde geçince uyanmaz.
 - Tanıma telefonun içinde ve internetsizdir. Uyandıktan sonraki cümleyi telefonun kendi konuşma tanıması yazıya çevirir.
 - Mikrofon sürekli açık olduğu için pil kullanır. Sessizlikte yalnız ses seviyesi ölçülür. Gerçek tüketimi Ayarlar > Pil'den gör.
@@ -75,6 +79,36 @@ Sunucudaki FRIDAY'e "annemi ara" ya da "Ahmet'i ara" deyince telefon **normal ha
 - FRIDAY görüşmede konuşamaz, bir şey iletemez. Görüşme başlayınca sesli sohbet kendiliğinden biter.
 - Uygulama bilgisayardaki FRIDAY'e bağlıyken "ara" eskisi gibi bilgisayardaki WhatsApp'tan yapılır.
 
+## 8. Sürüm 18 ile gelenler
+
+- **Widget:** Menü > **Ana ekrana FRIDAY widget'ı ekle**. Dokununca konuşma paneli, kamera işaretine dokununca fotoğraf sorma.
+- **Ana ekran:** çalan şarkı, son mailler ve günün randevuları kart olarak durur; ara, mesaj, alarm, müzik, fotoğraf ve araba
+  düğmeleri üstte. Kartlar ve düğmeler Claude'a gitmez, kullanım sınırından yemez.
+- **Fotoğraf ve dosya:** ataç düğmesiyle fotoğraf, PDF (en çok 25 sayfa, 8 MB), Word, Excel ve metin dosyası gönderilir.
+  Fotoğraf telefonda küçültülür, içindeki konum bilgisi gitmez. Mesajda en çok 4 ek olur. Ekler sunucuda FRIDAY'in kendi
+  klasöründe durur; sohbeti silince silinir, 60 günü ya da toplam 150 MB'ı geçince en eskiler silinir.
+- **Müzik:** Spotify telefonda çalar (Premium gerekir). Girişi yoksa telefondaki Spotify'da aratıp çalmayı dener. Şarkı düğmeleri o an çalan
+  uygulamaya (YouTube Music gibi) gider.
+- **Mail ve takvim:** yalnız okur ve özetler. Sunucudaki FRIDAY'in mail yollayan ya da takvime yazan aracı yoktur.
+- **Sabah özeti:** her sabah hava, randevular ve önemli mailler tek bildirimle gelir (ilk ayar 08:00). Ana ekrandaki zilden saat
+  değişir ya da kapanır; "sabah özetini 9'a al" da olur. Claude'a gitmez.
+- **"WhatsApp'tan ne geldi?":** telefondaki bildirimleri okur. Cevabı yalnız siz söyleyince, bildirimin üstünden yazar;
+  sözünüzde geçmeyen biriyse önce onay kartı çıkar. Okunan bildirimler cevap için Claude'a gider; içinde kod ya da şifre
+  geçen satırdaki sayılar gizlenir.
+- **"En yakın eczane nerede?":** telefonun konumuna bakar, en yakınını söyler ve yol tarifini açar. OpenStreetMap'in arama
+  hizmetine konum yaklaşık yüz metreye yuvarlanıp gider. Liste nöbetçi eczaneyi bilmez.
+- **Araba modu:** "araba modunu aç" ya da Araba düğmesi. Düğmeler büyür, ekran açık kalır, her cevap sesli okunur.
+
+**Yeni izinler** (hepsi isteğe bağlı, verilmeyenin yalnız kendi özelliği çalışmaz):
+
+| İzin | Neden | Nereden |
+|---|---|---|
+| Konum | "En yakın ... nerede?" | İlk açılıştaki izin ekranı ya da Menü > **Telefon izinleri**; "uygulamayı kullanırken" yeter |
+| Bildirim erişimi | "WhatsApp'tan ne geldi?", çalan şarkının adı | Menü > **Bildirimleri okuma izni** > listede FRIDAY |
+
+Kamera izni istenmez: fotoğrafı telefonun kendi kamera uygulaması çeker. Bildirim erişimi satırı griyse önce Ayarlar >
+Uygulamalar > FRIDAY > ⋮ > **Kısıtlanmış ayarlara izin ver**.
+
 ## Güvenlik
 
 - Anahtarı olmayan biri adresi bulsa bile boş bir "bulunamadı" görür, orada FRIDAY olduğunu anlayamaz.
@@ -88,4 +122,8 @@ Sunucudaki FRIDAY'e "annemi ara" ya da "Ahmet'i ara" deyince telefon **normal ha
 3. Mikrofon, ana ekran tuşu ve "Hey Friday" ile birer soru.
 4. "Dün hey friday dedim" gibi bir cümlede uyanmıyor.
 5. "Bir dakika sonra bana su içmemi hatırlat": uygulama kapalıyken bildirim geliyor.
-6. Arama reddetme, SMS ve "ara" komutunu yalnız **kendi ikinci numaranla** dene.
+6. "Hey Friday" deyince başka bir uygulamanın üstünde yalnız panel açılıyor, cevap bitince kapanıyor.
+7. Bir fatura fotoğrafı: çek, gönder, içindeki tutarı doğru okuyor mu.
+8. "Tarkan çal", sonra ana ekrandaki sonraki şarkı düğmesi.
+9. "WhatsApp'tan ne geldi?" ve "En yakın eczane nerede?".
+10. Arama reddetme, SMS ve "ara" komutunu yalnız **kendi ikinci numaranla** dene.
