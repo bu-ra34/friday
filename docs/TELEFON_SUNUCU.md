@@ -43,9 +43,16 @@ Sonra aynı menüde **Hangi FRIDAY cevaplasın?**: Otomatik, Hep bilgisayar, Hep
 ## 4. Varsayılan asistan
 
 Menü > **Varsayılan asistan yap** > açılan ekranda **Dijital asistan uygulaması** > FRIDAY. Ana ekran tuşuna uzun basınca (ya
-da alt köşeden kaydırınca) ekranın altında **konuşma paneli** açılır: logo çıkar, dinler, cevabı yazar ve sesli okur, sonra
-kendiliğinden kapanır. FRIDAY uygulaması açılmaz, arkadaki uygulama yerinde kalır. FRIDAY bir şey sorarsa bir kez daha dinler.
-Cevaba dokunursan panel açık kalır; "Uygulamada aç" sohbeti açar. Uygulamanın içindeki mikrofon düğmesi eskisi gibi sürekli
+da alt köşeden kaydırınca) ekranın altında **küre** çıkar: dinler, cevabı yazar ve sesli okur, sonra kendiliğinden kapanır.
+FRIDAY uygulaması açılmaz, arkadaki ekran olduğu gibi görünür; koyu ton yalnız yazıların arkasındadır. FRIDAY bir şey sorarsa
+bir kez daha dinler. Düğme yoktur:
+
+- **"Bitir"** (ya da "kapat", "bu kadar") veya boş yere dokunmak kapatır. **"Uygulamayı aç"** açık sohbetle uygulamayı açar.
+  Bu sözler telefonda anlaşılır, Claude'a gitmez.
+- Küreye dokunmak konuşmayı durdurur, boştayken yeniden dinletir. Cevaba dokununca ekranda kalır.
+- Arama ve mesaj onayı sesle sorulur. Yalnız açık bir **"evet"** onaydır; "ara" ya da "tamam" demek ya da susmak onay
+  sayılmaz. Komut çalıştırma gibi başka bir onay yalnız uygulamadaki karttan verilir.
+ Uygulamanın içindeki mikrofon düğmesi eskisi gibi sürekli
 konuşma içindir.
 Güç tuşunun hangi asistanı açacağı telefonun markasına bağlıdır; bazılarında yalnız kendi asistanı seçilebilir.
 
@@ -109,11 +116,24 @@ Sunucudaki FRIDAY'e "annemi ara" ya da "Ahmet'i ara" deyince telefon **normal ha
 Kamera izni istenmez: fotoğrafı telefonun kendi kamera uygulaması çeker. Bildirim erişimi satırı griyse önce Ayarlar >
 Uygulamalar > FRIDAY > ⋮ > **Kısıtlanmış ayarlara izin ver**.
 
+## 9. Sürüm 19: yeni görünüm
+
+- **Ana ekran Büyük Küre'dir.** Yana kaydırınca **Kartlar** gelir. Sağ üstteki menüde **Ana ekran** satırından **Günün Akışı**
+  seçilebilir; seçim telefonda saklanır.
+- Üstteki arama çubuğu kalktı. **Aramaları FRIDAY cevaplasın** ve **Rahatsız Etme açıkken otomatik** menüde ve Kartlar'daki
+  "Aramalara cevap" düğmesinde. Açıkken ana ekranda da yazar. Bilgisayardaki FRIDAY'e bağlıyken eski çubuk durur.
+- Yazı boyutu, açık / koyu görünüm, renk, cevap özeni, girişli cihazlar ve uygulama ayarları aynı menüde.
+- Açık bir sohbet varken ana ekranda **Sohbet** düğmesi, sohbette ev düğmesi çıkar.
+- Küre telefonun tam çözünürlüğünde çizilir. Uygulama arka plandayken, ekran kapalıyken ve araba modunda çizim durur.
+- Sayfa sunucudan gelir: önce sunucu güncellenir (`friday/sunucu/guncelle.sh`), sonra APK kurulur. Sürüm 18 de yeni sayfayı açar,
+  yalnız eski çubuk üstte kalır.
+- Yazı tipi Inter'dir (SIL OFL 1.1, `ui/yazi/LICENSE.txt`).
+
 ## Güvenlik
 
 - Anahtarı olmayan biri adresi bulsa bile boş bir "bulunamadı" görür, orada FRIDAY olduğunu anlayamaz.
 - Giriş için uzun anahtar ve cihaza özel kayıt birlikte gerekir. Yeni cihaz girince öbür cihazlara bildirim gelir.
-- Telefon kaybolursa: sayfadaki **Cihazlar** düğmesi ya da sunucuda `friday-sunucu cihazlar`, `friday-sunucu sil NUMARA`.
+- Telefon kaybolursa: menüdeki **Girişli cihazlar** ya da sunucuda `friday-sunucu cihazlar`, `friday-sunucu sil NUMARA`.
 
 ## Denenecekler (telefonda)
 
@@ -127,3 +147,6 @@ Uygulamalar > FRIDAY > ⋮ > **Kısıtlanmış ayarlara izin ver**.
 8. "Tarkan çal", sonra ana ekrandaki sonraki şarkı düğmesi.
 9. "WhatsApp'tan ne geldi?" ve "En yakın eczane nerede?".
 10. Arama reddetme, SMS ve "ara" komutunu yalnız **kendi ikinci numaranla** dene.
+11. Ana ekranda yana kaydır: Kartlar geliyor, küre takılmadan küçülüyor. Menüden Günün Akışı'nı seç, uygulamayı kapatıp aç.
+12. "Hey Friday", sonra "bitir"; bir daha "Hey Friday", sonra "uygulamayı aç". Boş yere dokununca da kapanıyor.
+13. Kendi ikinci numarana sesle mesaj iste: soruya "hayır" deyince gitmiyor, "evet" deyince gidiyor.

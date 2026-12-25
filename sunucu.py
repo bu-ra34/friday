@@ -57,6 +57,7 @@ SPOTIFY = {"spotify_now", "spotify_queue", "spotify_mix", "spotify_playlists", "
 ISLEMLER = {"chat_list", "chat_new", "chat_resume", "chat_rename", "chat_delete", "effort_get", "effort_set",
             "claude_status", "mail_list", "mail_open", "calendar_list", "reminders_list", "reminder_add", "reminder_cancel",
             "spotify_playlists", "spotify_queue"}
+YAZI = {"inter-regular.woff2", "inter-medium.woff2", "inter-semibold.woff2", "inter-bold.woff2", "interdisplay-semibold.woff2"}
 GET_YOLLARI = {"/api/ana", "/api/events", "/api/memory", "/api/hud/weather", "/api/hud/fx", "/api/hud/news", "/api/hud/layout",
                "/api/hud/commands", "/api/phone/poll"}
 POST_YOLLARI = {"/api/send", "/api/stop", "/api/confirm", "/api/feedback", "/api/memory/update", "/api/memory/delete",
@@ -300,12 +301,26 @@ def _kapi_sinifi():
                 _sahip_ogren(urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("owner", [""])[0])
             if yol == "/api/ana":
                 return self._json(200, ana.ana(taze="taze" in urllib.parse.urlsplit(self.path).query))
+            if yol.startswith("/yazi/"):
+                return self._yazi(yol[len("/yazi/"):])
             if yol.startswith("/api/ek/"):
                 resim = ekler.goster(yol[len("/api/ek/"):])
                 return self._send(200, resim[1], resim[0]) if resim else self._json(404, {"ok": False, "error": "Bulunamadı."})
             if yol in GET_YOLLARI or yol.startswith("/api/media/"):
                 return super().do_GET()
             return self._json(404, {"ok": False, "error": YOK})
+
+        def _yazi(self, ad):
+            """Sayfanın yazı tipi: içeriği değişmez, telefon bir kez indirir."""
+            if ad not in YAZI:
+                return self._json(404, {"ok": False, "error": YOK})
+            veri = (BASE / "ui" / "yazi" / ad).read_bytes()
+            self.send_response(200)
+            for k, v in (("Content-Type", "font/woff2"), ("Content-Length", str(len(veri))),
+                         ("Cache-Control", "private, max-age=31536000, immutable"), ("X-Content-Type-Options", "nosniff")):
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(veri)
 
         def do_POST(self):
             yol = urllib.parse.urlsplit(self.path).path

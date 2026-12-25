@@ -44,6 +44,10 @@ final class Ses implements RecognitionListener {
     private boolean ttsReady, active, closing;
     private int spoken;
     private final List<String> pending = new ArrayList<>();   // null = cevap bitti
+    private static final String SOR = "\u0000sor";             // pending icinde: buraya gelince mikrofonu ac
+    private Soru soru;
+
+    interface Soru { void said(String text); }   // sorunun sesli cevabi; ses gelmediyse bos
 
     Ses(Context ctx, Host host) { this.ctx = ctx; this.host = host; }
 
@@ -59,6 +63,7 @@ final class Ses implements RecognitionListener {
             return;
         }
         active = talking = true;
+        soru = null;
         pending.clear();
         if (tts != null) tts.stop(); else openTts();  // cevap gelince hazir olsun
         listen();
@@ -78,6 +83,7 @@ final class Ses implements RecognitionListener {
 
     private void end(String why) {
         active = false;
+        soru = null;
         pending.clear();
         if (rec != null) rec.cancel();
         if (tts != null) tts.stop();
@@ -126,6 +132,32 @@ final class Ses implements RecognitionListener {
     /** Cevap tamamlandi: son cumle okununca Host.listenAgain sorulur. */
     void finish() { if (active) speak(null); }
 
+    /** Cevap beklenirken onay sorusu: okur, sonra bir cumle dinler. Dinlenen cumle host.heard'e degil soruyu sorana gider. */
+    void ask(String question, Soru s) {
+        if (!active) return;
+        if (phoneCall()) { end(""); return; }
+        soru = s;
+        spoken = 0;
+        speak(question);
+        speak(SOR);
+    }
+
+    /** Soru baska yerde cevaplandi ya da suresi doldu. */
+    void cancelAsk() {
+        if (soru == null) return;
+        soru = null;
+        if (rec != null) rec.cancel();
+        host.listening(false);
+    }
+
+    private boolean reply(String t) {
+        Soru s = soru;
+        if (s == null) return false;
+        soru = null;
+        s.said(t);
+        return true;
+    }
+
     /** Konusma disinda (araba modu) bir cevabi okur; mikrofon acilmaz. */
     void sayOnly(String text) {
         if (active || phoneCall()) return;
@@ -143,6 +175,7 @@ final class Ses implements RecognitionListener {
         if (tts == null) openTts();
         if (!ttsReady) { pending.add(t); return; }
         if (t == null) { tts.playSilentUtterance(1, TextToSpeech.QUEUE_ADD, "son"); return; }
+        if (t.equals(SOR)) { tts.playSilentUtterance(150, TextToSpeech.QUEUE_ADD, "sor"); return; }
         if (t.isEmpty() || spoken >= SPOKEN_MAX) return;
         if (spoken + t.length() > SPOKEN_MAX) t = t.substring(0, SPOKEN_MAX - spoken) + ". Devamı ekranda.";
         spoken += t.length();
@@ -162,7 +195,10 @@ final class Ses implements RecognitionListener {
             tts.setLanguage(new Locale("tr", "TR"));
             tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                 @Override public void onStart(String id) { }
-                @Override public void onDone(String id) { if (id.equals("son")) main.post(() -> spokenAll()); }
+                @Override public void onDone(String id) {
+                    if (id.equals("son")) main.post(() -> spokenAll());
+                    else if (id.equals("sor")) main.post(() -> { if (active && soru != null) listen(); });
+                }
                 @Override public void onError(String id) { main.post(() -> { if (active) end(""); }); }
             });
             List<String> wait = new ArrayList<>(pending);
@@ -187,12 +223,16 @@ final class Ses implements RecognitionListener {
         host.listening(false);
         if (!active) return;
         String t = first(b);
+        if (reply(t)) return;
         if (t.isEmpty()) end(""); else host.heard(t);
     }
 
     @Override public void onError(int e) {
         if (!active) return;
-        if (e == SpeechRecognizer.ERROR_NO_MATCH || e == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) end("");
+        if (e == SpeechRecognizer.ERROR_NO_MATCH || e == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+            host.listening(false);
+            if (!reply("")) end("");
+        }
         else if (e == SpeechRecognizer.ERROR_NETWORK || e == SpeechRecognizer.ERROR_NETWORK_TIMEOUT)
             end("Konuşma tanıma için internet gerekiyor.");
         else end("Konuşma tanınamadı (hata " + e + ").");

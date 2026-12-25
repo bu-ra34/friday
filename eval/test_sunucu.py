@@ -6,6 +6,7 @@ import http.client
 import json
 import os
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -701,6 +702,22 @@ class Sunucu(unittest.TestCase):
     def test_saat_modelsiz(self):
         self.assertRegex(self.sor("saat kaç")[0], r"saat \d\d:\d\d")
 
+    def test_yazi_tipi_girisli_cihaza_bir_kez_iner(self):
+        yol = f"/yazi/inter-regular.woff2?t={self.anahtar}"
+        self.assertEqual(self.istek("GET", yol)[0], 403)
+        self.assertEqual(self.istek("GET", "/yazi/inter-regular.woff2", cerez=self.cerez)[0], 404)
+        d, _, b = self.istek("GET", yol, cerez=self.cerez)
+        self.assertEqual((d, b["Content-Type"]), (200, "font/woff2"))
+        self.assertIn("immutable", b["Cache-Control"])
+        for kotu in ("LICENSE.txt", "../sunucu_ek.html", "%2e%2e/index.html", ""):
+            self.assertEqual(self.istek("GET", f"/yazi/{kotu}?t={self.anahtar}", cerez=self.cerez)[0], 404, kotu)
+        sayfa = (KOK / "ui" / "sunucu_ek.html").read_text(encoding="utf-8")
+        adlar = {x + ".woff2" for x in re.findall(r"'(inter(?:display)?-\w+)'", sayfa)}
+        import sunucu
+        self.assertEqual(adlar, sunucu.YAZI)
+        for x in adlar:
+            self.assertTrue((KOK / "ui" / "yazi" / x).is_file(), x)
+
     def test_sayfa_girisli_cihaza_ekle_gelir(self):
         s, v, _ = self.istek("GET", f"/?t={self.anahtar}", cerez=self.cerez)
         self.assertIn('id="composer"', v)
@@ -768,6 +785,57 @@ class Uygulama(unittest.TestCase):
         self.assertLess(kod.index("requestDismissKeyguard"), kod.index("ses.start()"))  # önce kilit, sonra dinleme
         self.assertIn("AsistanActivity.class", self.oku("FridayWidget"))
         self.assertIn('android:resource="@xml/widget_info"', man)
+
+    def test_panel_dugmesiz_ve_seffaf(self):
+        kod = self.oku("AsistanActivity")
+        for yasak in ("new Button", "setBackgroundColor", "Uygulamada aç"):
+            self.assertNotIn(yasak, kod)
+        self.assertIn("root.setOnClickListener(v -> finish())", kod)  # boş yere dokunmak kapatır
+        dinle = kod.split("public void heard(String t)")[1].split("net.send(t)")[0]
+        self.assertIn("SozKomut.bitir(t)", dinle)  # FRIDAY'e gitmeden anlaşılır
+        self.assertIn("SozKomut.uygulamayiAc(t)", dinle)
+        for ad in ("inter-medium.otf", "inter-semibold.otf", "inter-LICENSE.txt"):
+            self.assertTrue((self.J / "assets" / ad).is_file(), ad)
+
+    def test_panel_onayi_acik_evet_ister(self):
+        """Arama ve mesaj kuralları değişmedi: yalnız net bir evet onaydır, başka tür onay uygulamadaki karta kalır."""
+        kod = self.oku("AsistanActivity").split("public void confirm(")[1].split("public void confirmDone(")[0]
+        self.assertIn("if (!waiting", kod)
+        self.assertLess(kod.index('!kind.equals("mesaj") && !kind.equals("telefon araması")'), kod.index("ask(id,"))
+        self.assertEqual(kod.count("answerConfirm("), 1)
+        self.assertIn("net.answerConfirm(id, c == SozKomut.EVET)", kod)
+        ana = (KOK / "sunucu.py").read_text(encoding="utf-8")
+        self.assertIn('F.confirm_always("mesaj"', ana)  # panelin beklediği türler
+        self.assertIn('F.confirm_always("telefon araması"', ana)
+
+    @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "JDK yok")
+    def test_panel_sozleri(self):
+        dene = r"""package com.friday.app; public class Dene { public static void main(String[] a) throws Exception {
+            java.io.PrintStream o = new java.io.PrintStream(System.out, true, "UTF-8");
+            for (String s : new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(a[0])), "UTF-8").split("\n"))
+                o.println(SozKomut.bitir(s) + " " + SozKomut.uygulamayiAc(s) + " " + SozKomut.onay(s)); } }"""
+        beklenen = {"Bitir": "true false -1", "Friday, bitir.": "true false -1", "Uygulamayı aç": "false true 0", "Friday'i aç.": "false true 0",
+                    "Evet.": "false false 1", "Evet, gönder": "false false 1", "Onaylıyorum": "false false 1", "İptal et": "false false -1",
+                    "Hayır, gönderme.": "false false -1", "Evet ama yarın": "false false 0", "gönder": "false false 0", "ara": "false false 0",
+                    "tamam": "false false 0", "Alarmı kapat": "false false 0", "Spotify uygulamasını aç": "false false 0", "Müziği bitir": "false false 0"}
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / "Dene.java").write_text(dene, encoding="utf-8")
+            (d / "sozler.txt").write_text("\n".join(beklenen), encoding="utf-8")
+            subprocess.run(["javac", "-encoding", "UTF-8", "-d", str(d), str(self.J / "java/com/friday/app/SozKomut.java"), str(d / "Dene.java")],
+                           check=True, capture_output=True, timeout=90)
+            r = subprocess.run(["java", "-cp", str(d), "com.friday.app.Dene", str(d / "sozler.txt")], check=True, capture_output=True, timeout=60)
+        self.assertEqual(dict(zip(beklenen, r.stdout.decode("utf-8").split("\n"))), beklenen)
+
+    def test_sayfanin_istedigi_her_sey_uygulamada_var(self):
+        sayfa, kod = (KOK / "ui" / "sunucu_ek.html").read_text(encoding="utf-8"), self.oku("MainActivity")
+        kopru = set(re.findall(r"kopru\('(\w+)'", sayfa))
+        self.assertEqual(kopru, {"aramaDurumu", "aramaAyar", "menu", "beyin", "ustCubuk", "renk"})
+        for ad in kopru:
+            self.assertRegex(kod, r"@JavascriptInterface\s+public \w+ " + ad + r"\(", ad)
+        for soz in ("Aramaları FRIDAY cevaplasın", "Rahatsız Etme açıkken otomatik"):  # çubuk kalktı, ayarlar kalkmadı
+            self.assertIn(soz, sayfa)
+            self.assertIn(soz, kod)
 
     def test_yeni_izinler(self):
         man = (self.J / "AndroidManifest.xml").read_text(encoding="utf-8")

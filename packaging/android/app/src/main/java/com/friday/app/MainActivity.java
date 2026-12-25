@@ -103,14 +103,20 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------ Sesli konusma (Ses): uygulamadaki mikrofon dugmesi
     // ("Hey Friday" ve asistan tusu uygulamayi acmaz, AsistanActivity panelini acar)
 
-    static final String ACTION_PHOTO = "com.friday.app.PHOTO", ACTION_CAR = "com.friday.app.CAR", ACTION_CAR_OFF = "com.friday.app.CAR_OFF";
+    static final String ACTION_PHOTO = "com.friday.app.PHOTO", ACTION_CAR = "com.friday.app.CAR", ACTION_CAR_OFF = "com.friday.app.CAR_OFF",
+        ACTION_CHAT = "com.friday.app.CHAT";   // "Hey Friday" panelinde "uygulamayi ac": acik sohbet gorunsun
     private Ses ses;
-    private boolean pageReady, homeReady;
+    private boolean pageReady, homeReady, pendingChat;
     private String pendingText, pendingHome;
 
     /** Widget'taki kamera, araba modu: is sayfa hazir olunca baslar. */
     private void handleAction(Intent i) {
         String a = i == null ? null : i.getAction();
+        if (ACTION_CHAT.equals(a)) {
+            i.setAction(Intent.ACTION_MAIN);
+            if (homeReady) js("fridayAc('sohbet')"); else pendingChat = true;
+            return;
+        }
         if (!ACTION_PHOTO.equals(a) && !ACTION_CAR.equals(a) && !ACTION_CAR_OFF.equals(a)) return;
         i.setAction(Intent.ACTION_MAIN);  // ekran donunce yeniden baslamasin
         if (web == null) { toast("Önce FRIDAY'e bağlanın."); return; }
@@ -193,6 +199,7 @@ public class MainActivity extends Activity {
         hideError();
         if (server) Sunucu.restoreCookie(this);
         web.loadUrl(server ? Sunucu.url(this) : savedUrl());
+        showBar(!server || !prefs.getBoolean(K_BAR, false));
         renderBrain(null);
     }
 
@@ -317,6 +324,19 @@ public class MainActivity extends Activity {
             boolean s = Sunucu.useServer(this);
             if (s != was) runOnUiThread(() -> { if (!Ses.talking && onServer == was) openBrain(s); });
         }, "friday-which").start();
+    }
+
+    /** Ekran kapali ya da baska uygulama onde: sayfa gizli sayilir, kure cizilmez. Konusma ve baglanti surer. */
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (web != null) web.onPause();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (web != null) web.onResume();
     }
 
     @Override
@@ -754,6 +774,31 @@ public class MainActivity extends Activity {
      *  ACIK: WhatsApp aramalarini PC'deki FRIDAY cevaplar, hucresel aramalar reddedilip arayana SMS gider.
      *  KAPALI: hicbir arama cevaplanmaz, Rahatsiz Etme acik olsa bile. */
     private LinearLayout bar;
+    private boolean barWanted = true;
+    static final String K_BAR = "sayfa_cubugu";   // sunucu sayfasi bu anahtari ve menuyu kendi gosteriyor
+
+    /** Sunucu sayfasi arama anahtarini kendi ekraninda gosterince yerli cubuk kalkar; bilgisayar sayfasinda kalir. */
+    private void showBar(boolean on) {
+        barWanted = on;
+        if (bar != null) bar.setVisibility(on ? View.VISIBLE : View.GONE);
+        if (on) { getWindow().setStatusBarColor(BG); getWindow().setNavigationBarColor(BG); lightBars(false); }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void lightBars(boolean light) {
+        View v = getWindow().getDecorView();
+        int f = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | (android.os.Build.VERSION.SDK_INT >= 26 ? View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0);
+        v.setSystemUiVisibility(light ? v.getSystemUiVisibility() | f : v.getSystemUiVisibility() & ~f);
+    }
+
+    /** Sayfadaki arama anahtari ve "Sunucu" yazisi icin durum. */
+    private String answerState() {
+        boolean on = CallAgent.busyNow(this), dnd = prefs.getBoolean(CallAgent.K_DND, true);
+        try {
+            return new org.json.JSONObject().put("acik", on).put("dnd", dnd).put("beyin", "Sunucu").put("sebep", CallAgent.reason(this)
+                + (!on && dnd && CallAgent.dndOn(this) ? " (Rahatsız Etme açık ama anahtar kapalı)" : "")).toString();
+        } catch (org.json.JSONException e) { return ""; }
+    }
 
     private View answerBar() {
         bar = new LinearLayout(this);
@@ -814,6 +859,7 @@ public class MainActivity extends Activity {
         ansReason.setText(r);
         ansReason.setTextColor(on ? OK : MUTED);
         ansBinding = false;
+        if (homeReady) js("window.fridayDurum&&fridayDurum(" + answerState() + ")");
     }
 
     private void destroyWeb() {
@@ -884,7 +930,46 @@ public class MainActivity extends Activity {
         /** Sunucu sayfasinin ana ekrani hazir: bekleyen is (widget'tan fotograf, araba modu) baslar. */
         @JavascriptInterface
         public void ready() {
-            if (trusted()) runOnUiThread(() -> { homeReady = true; if (pendingHome != null) { js(pendingHome); pendingHome = null; } });
+            if (trusted()) runOnUiThread(() -> { homeReady = true; if (pendingChat) { pendingChat = false; js("fridayAc('sohbet')"); } if (pendingHome != null) { js(pendingHome); pendingHome = null; } });
+        }
+
+        // Yeni ana ekran (ui/sunucu_ek.html): cubuktaki her sey sayfada
+
+        @JavascriptInterface
+        public String aramaDurumu() { return trusted() ? answerState() : ""; }
+
+        /** k: "cevap" (Aramalari FRIDAY cevaplasin) ya da "dnd" (Rahatsiz Etme acikken otomatik). */
+        @JavascriptInterface
+        public void aramaAyar(String k, boolean on) {
+            if (!trusted()) return;
+            runOnUiThread(() -> {
+                if ("dnd".equals(k)) CallAgent.setDndAuto(MainActivity.this, on);
+                else if ("cevap".equals(k)) { CallAgent.setAnswer(MainActivity.this, on); toast(CallAgent.busyStatus(MainActivity.this)); }
+                renderAnswer();
+            });
+        }
+
+        @JavascriptInterface
+        public void menu() { if (trusted()) runOnUiThread(MainActivity.this::showMenu); }
+
+        @JavascriptInterface
+        public void beyin() { if (trusted()) runOnUiThread(MainActivity.this::chooseBrain); }
+
+        @JavascriptInterface
+        public void ustCubuk(boolean goster) {
+            if (trusted()) runOnUiThread(() -> { if (onServer) { prefs.edit().putBoolean(K_BAR, !goster).apply(); showBar(goster); } });
+        }
+
+        /** Durum ve gezinme cubugu sayfanin kenar rengini alir. */
+        @JavascriptInterface
+        public void renk(String ust, String alt, boolean acik) {
+            if (!trusted()) return;
+            runOnUiThread(() -> {
+                if (barWanted) return;
+                try { getWindow().setStatusBarColor(Color.parseColor(ust)); getWindow().setNavigationBarColor(Color.parseColor(alt)); }
+                catch (RuntimeException e) { return; }  // renk degil
+                lightBars(acik);
+            });
         }
 
         /** Araba modu: ekran acik kalir. */
@@ -894,7 +979,7 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 if (on) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                 else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                if (bar != null) bar.setVisibility(on ? View.GONE : View.VISIBLE);
+                if (bar != null) bar.setVisibility(on || !barWanted ? View.GONE : View.VISIBLE);
             });
         }
 

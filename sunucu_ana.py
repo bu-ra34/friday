@@ -154,7 +154,7 @@ def mailler(sorgu="in:inbox category:primary", adet=5):
     r = F.uibridge._mail_list(sorgu, adet)
     if not r.get("ok"):
         raise RuntimeError(r.get("error") or "mail okunamadı")
-    return [{k: m[k] for k in ("id", "from", "subject", "snippet", "unread", "date")} for m in r["data"]["items"]]
+    return [{k: m.get(k) for k in ("id", "from", "subject", "snippet", "unread", "date", "ts")} for m in r["data"]["items"]]
 
 
 def takvim(gun=0):

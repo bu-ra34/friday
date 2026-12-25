@@ -24,7 +24,7 @@ final class Istemci {
         void sentence(String text);                 // cevabin yeni cumlesi
         void answered(String text, boolean spoken); // cevabin son hali; spoken: cumleleri zaten iletildi
         void working(String what);                  // bir arac calisiyor
-        void confirm(String id, String title, String text);
+        void confirm(String id, String kind, String text);
         void confirmDone(String id);
         void failed(String why);
     }
@@ -78,7 +78,7 @@ final class Istemci {
     private void event(JSONObject o) {
         String type = o.optString("type");
         if (type.equals("confirm")) {
-            main.post(() -> out.confirm(o.optString("id"), o.optString("why") + " " + o.optString("kind"), o.optString("text")));
+            main.post(() -> out.confirm(o.optString("id"), o.optString("kind"), o.optString("text")));
             return;
         }
         if (type.equals("confirm_done")) { main.post(() -> out.confirmDone(o.optString("id"))); return; }
