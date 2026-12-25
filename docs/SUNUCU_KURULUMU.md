@@ -5,10 +5,15 @@ Oracle'ın ücretsiz Arm sunucusu (Ubuntu 24.04) için yazıldı; Ubuntu 24.04 o
 
 **Sunucuda başka bir site de çalışıyorsa** bu tarifi değil [PAYLASIMLI_SUNUCU.md](PAYLASIMLI_SUNUCU.md) tarifini kullan.
 
-**Sunucudaki FRIDAY'de olan:** sohbet, internette arama, sayfa okuma, kendi hafızası, hedefler, saat, döviz, hava, namaz
-vakti; telefonun mikrofonuyla konuşma (Chrome).
-**Olmayan:** bilgisayarı ve dosyaları yönetme, komut çalıştırma, ekran, kamera, müzik, mail, takvim, hatırlatma.
-Bunlar bilgisayardaki FRIDAY'de. İki FRIDAY'in hafızası ayrıdır.
+**Sunucudaki FRIDAY'de olan:** sohbet, internette arama, sayfa okuma, kendi hafızası, hedefler, rutinler, hatırlatma ve
+randevu (telefona bildirim), telefon işlemleri (alarm, uygulama, mesaj, arama reddetme), kendi 4 GB'lık alanında komut,
+Python, dosya, belge ve kod işleri; saat, döviz, hava, namaz vakti; telefonla konuşma.
+**İstersen eklenen:** Gmail ve Google Takvim (`credentials.json`, `google_token.json`), Spotify (`spotify_token.json`): bilgisayardaki
+dosyaları `/var/lib/friday` içine koy, sahibini `friday` yap, FRIDAY'i yeniden başlat.
+**Olmayan (yalnız bilgisayarda):** ekran, kamera, pencere, fare, klavye, pano, bilgisayarın dosyaları, sesi ve medya tuşları,
+WhatsApp Desktop'tan sesli arama, yerel modeller (resim üretme ve düzenleme, görüntü anlama, yerel kodlayıcı), tarayıcı
+otomasyonu, yüz ve ses tanıma, toplantı dökümü, e-Fatura ve fatura kayıtları, beceriler, MCP eklentileri, iş akışları, Telegram,
+kendi kendine düşünme, kod otopilotu. İki FRIDAY'in hafızası ayrıdır.
 
 ## 1. Sunucuyu aç (Oracle sayfasında, 5 dakika)
 
@@ -68,8 +73,8 @@ friday-sunucu baglanti
 friday-sunucu kod
 ```
 
-Adresi telefonda **Chrome** ile aç, 8 haneli kodu gir, Chrome menüsünden **Ana ekrana ekle**. Kod 10 dakika geçerlidir ve
-her yeni cihaz için yenisi gerekir. Bilgisayara bağlı FRIDAY uygulaması olduğu gibi kalır; bu ayrı bir simge olur.
+FRIDAY uygulaması için: [TELEFON_SUNUCU.md](TELEFON_SUNUCU.md). Uygulamasız: adresi telefonda **Chrome** ile aç, 8 haneli kodu gir, Chrome menüsünden **Ana ekrana ekle**. Kod 10 dakika geçerlidir ve
+her yeni cihaz için yenisi gerekir.
 
 ## 6. Tailscale olmadan erişim (isteğe bağlı, internete açar)
 
@@ -78,15 +83,22 @@ sudo bash friday/sunucu/kur.sh ac      # aç
 sudo bash friday/sunucu/kur.sh kapat   # kapat
 ```
 
-Açılınca adresi bilen herkes giriş sayfasını görebilir ama içeri giremez: hem adresteki uzun anahtar hem de sunucuda
-üretilen kod gerekir. Kod beş yanlış denemede ölür.
+Komut açmadan önce giriş kapısını dener. Tailscale ilk seferde bir onay adresi yazar; hesap sahibi onaylar. Açılınca adresi
+bulan biri anahtarsız yalnız boş bir "bulunamadı" görür. Girmek için uzun anahtar ve sunucuda üretilen kod birlikte gerekir;
+kod beş yanlış denemede ölür.
 
 ## Koruma
 
 - FRIDAY yalnız 127.0.0.1'i dinler; Oracle güvenlik listesinde yeni kapı açılmaz.
-- Sunucuda komut, Python ve dosya aracı yok. Okunan bir sayfa Claude'u kandırsa bile sunucuda çalıştıracak bir şey bulamaz.
-- Ayrı, yetkisiz bir kullanıcıyla çalışır; kendi kodunu değiştiremez, iç ağa ve Oracle'ın bilgi adresine erişemez.
-- Telefon kaybolursa: `friday-sunucu cihazlar`, sonra `friday-sunucu sil NUMARA`. Açık bağlantı da birkaç saniyede kesilir.
+- **Araçlar ayrı ve kilitli:** komut, Python, dosya ve kod araçları `fridayis` adlı başka bir kullanıcıda çalışır. Claude girişini,
+  FRIDAY'in hafızasını, sunucudaki öbür programları, Docker'ı, 127.0.0.1'deki kapıları ve başka süreçleri göremez; root olamaz.
+  Diski 4 GB'lık sabit bir dosyadır, belleği en çok 500 MB'tır: taşarsa yalnız o komut kapanır.
+- Komutlar bilgisayardaki kuralla çalışır: her komut telefonda onay ister. Okunan bir sayfa Claude'u kandırsa bile onaysız çalışmaz.
+- FRIDAY'in kendisi de yetkisiz bir kullanıcıdır; kendi kodunu değiştiremez, iç ağa ve bulut bilgi adresine erişemez.
+- **Kalan risk:** onayladığın bir komut o alandaki dosyaları silebilir ve internete veri yollayabilir; o alana gizli dosya koyma.
+  Linux çekirdeğinde bilinmeyen bir açık bu kilitleri aşabilir: sistemi güncel tut. Claude giriş anahtarı FRIDAY'in ana
+  sürecinin ortamında durur; ona yalnız root ve FRIDAY'in kendisi ulaşır.
+- Telefon kaybolursa: sayfadaki **Cihazlar** ya da `friday-sunucu cihazlar`, sonra `friday-sunucu sil NUMARA`. Açık bağlantı da birkaç saniyede kesilir.
 - Kurulum oturunca 22 numaralı kapıyı (SSH) Oracle'ın **Security List** sayfasından kapatıp SSH'ı Tailscale adresinden
   yapabilirsin: `ssh -i $HOME\.ssh\oracle.key ubuntu@friday-sunucu`. Kapatmadan önce bu yoldan bağlanabildiğini gör.
 

@@ -241,8 +241,10 @@ class Busy(unittest.TestCase):
                      ".CallReceiver", ".SmsReceiver", "android.provider.Telephony.SMS_RECEIVED",
                      "android.permission.BROADCAST_SMS", "android.intent.action.PHONE_STATE"):
             self.assertIn(perm, man)
-        for gone in ("CALL_PHONE", "FOREGROUND_SERVICE_MICROPHONE", ".CallService"):
+        for gone in ("CALL_PHONE", ".CallService"):
             self.assertNotIn(gone, man)
+        # mikrofon servisi yalnız "Hey Friday" için (Uyandirma), aramalar için değil
+        self.assertEqual(re.findall(r'<service android:name="(\S+)"[^>]*"microphone"', man), [".Uyandirma"])
 
     def test_docs(self):
         doc = (BASE / "docs" / "TELEFON_KURULUMU.md").read_text(encoding="utf-8")

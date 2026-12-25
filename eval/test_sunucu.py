@@ -357,6 +357,34 @@ class Adres(unittest.TestCase):
             sunucu._Yonlendirme().redirect_request(None, None, 302, "", {}, "http://127.0.0.1:8770/")
 
 
+class Uygulama(unittest.TestCase):
+    """Android kaynakları sunucunun beklediği gibi mi (derleme bu ortamda yok)."""
+    J = KOK / "packaging" / "android" / "app" / "src" / "main"
+
+    def oku(self, ad):
+        return (self.J / "java/com/friday/app" / f"{ad}.java").read_text(encoding="utf-8")
+
+    def test_sunucu_baglantisi(self):
+        kod = self.oku("Sunucu")
+        for x in ('"__Host-friday"', '"/api/cihaz"', '"X-Friday-Token"', '"Cookie"', 'startsWith("https://")'):
+            self.assertIn(x, kod)
+        self.assertIn("/api/phone/poll?cid=", self.oku("LinkService"))
+        # SMS'i yalnız telefon atar; olay önce bilgisayara, olmazsa sunucuya gider
+        sms = self.oku("SmsAgent")
+        self.assertLess(sms.index("pairedUrl(ctx), base"), sms.index("Sunucu.base(ctx)"))
+        self.assertNotIn("answer", self.oku("LinkService").split("void serverLoop()")[1].split("Uzun yoklama dongusu")[0])
+
+    def test_asistan_ve_uyandirma(self):
+        man = (self.J / "AndroidManifest.xml").read_text(encoding="utf-8")
+        self.assertIn("android.intent.action.ASSIST", man)
+        self.assertIn("requestDismissKeyguard", self.oku("AsistanActivity"))  # kilitliyken konuşulmaz
+        uyan = self.oku("Uyandirma")
+        self.assertIn('getString(K_WAKE, OFF)', uyan)  # varsayılan kapalı
+        self.assertIn('startsWith("hey friday ")', uyan)
+        for yasak in ("HttpURLConnection", "Sunucu.http", "MediaRecorder()"):  # ses telefondan çıkmaz, kaydedilmez
+            self.assertNotIn(yasak, uyan)
+
+
 class Dokunulmayan(unittest.TestCase):
     def test_friday_sunucu_modunu_yuklemez(self):
         for p in KOK.glob("*.py"):

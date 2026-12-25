@@ -211,6 +211,9 @@ def izle():
         elif ne == "baslat":
             systemctl("start", "--no-block", BIRIM)
             print("FRIDAY başlatıldı: site hızlı, bellek yeterli.", flush=True)
+        elif k.acik and systemctl("is-active", BIRIM).stdout.strip() == "inactive":  # bekçinin dışında durdurulmuş
+            systemctl("start", "--no-block", BIRIM)
+            print("FRIDAY kapalı bulundu, yeniden başlatıldı.", flush=True)
         durum = {"acik": k.acik, "neden": k.neden, "bekleme": k.bekleme, "durdurma": k.durdurma, "esik_ms": k.esik, **o}
         gecici = CALISMA / ".durum"
         gecici.write_text(json.dumps(durum, ensure_ascii=False), encoding="utf-8")

@@ -53,9 +53,9 @@ kur)
   ILK=; [ -f $B/friday-bekci.service ] || ILK=1
   sinirda "$@"
   trap 'echo; echo "Kurulum yarıda kaldı. FRIDAY sınırlarının dışına çıkmaz. Yeniden denemek için aynı komut, geri almak için: sudo bash sunucu/site-koru.sh kaldir"' ERR
-  mkdir -p -m 0700 $VERI
+  mkdir -p -m 0700 $VERI; iz > $VERI/iz-once
   if [ $ILK ]; then
-    echo "== 1/6 Site ölçülüyor (FRIDAY yokken)"; iz > $VERI/iz-once
+    echo "== 1/6 Site ölçülüyor (FRIDAY yokken)"
     bekci ayarla "$2" "$3"
   else echo "== 1/6 Site daha önce ölçülmüş, o ölçüm kullanılıyor"; fi
 
@@ -126,8 +126,8 @@ S
 
   echo "== 6/6 Siteye dokunuldu mu"
   iz > $VERI/iz-sonra
-  if diff $VERI/iz-once $VERI/iz-sonra; then echo "✓ Konteynerler, nginx, ağ, güvenlik duvarı, DNS ve kapılar kurulumdan önceki gibi."
-  else echo "! Yukarıdaki satırlar kurulumdan beri değişmiş (siteyi bu arada güncellediysen normaldir)."; fi
+  if diff $VERI/iz-once $VERI/iz-sonra; then echo "✓ Konteynerler, nginx, ağ, güvenlik duvarı, DNS ve kapılar bu komuttan önceki gibi."
+  else echo "! Yukarıdaki satırlar bu komut çalışırken değişti (siteyi bu arada güncellediysen normaldir)."; fi
   bekci durum || true
   [ -f /etc/friday/claude.env ] || echo "Sıradaki adım: sudo bash sunucu/site-koru.sh giris"
   ;;
@@ -154,9 +154,12 @@ kaldir)
     for p in "${paket[@]}"; do rm -f /etc/apt/sources.list.d/$p.list /etc/apt/keyrings/$p.gpg /var/lib/apt/lists/*${p%-code}*; done
   fi
   if [ "${2:-}" != --hepsi ] && [ -d /var/lib/friday ]; then
-    y=/root/friday-hafiza-$(date +%Y%m%d-%H%M%S).tar.gz; (umask 077; tar -C /var/lib -czf "$y" --exclude=fridayis/soket friday $([ -d /var/lib/fridayis/alan ] && echo fridayis)); echo "FRIDAY'in hafızası ve dosyaları: $y"
+    y=/root/friday-hafiza-$(date +%Y%m%d-%H%M%S).tar.gz; (umask 077; tar -C /var/lib -czf "$y" friday); echo "FRIDAY'in hafızası: $y"
   fi
   systemctl disable -q --now var-lib-fridayis.mount 2>/dev/null || true
+  if [ "${2:-}" != --hepsi ] && [ -f /var/lib/friday-alan.img ]; then  # sıkıştırmadan taşınır: site bu sırada yavaşlamasın
+    y=/root/friday-alan-$(date +%Y%m%d-%H%M%S).img; mv /var/lib/friday-alan.img "$y"; echo "Araçların dosyaları (4 GB, istemiyorsan sil): $y"
+  fi
   rm -rf $B/friday-sunucu.service $B/friday-sunucu.service.d $B/friday-arac.service $B/friday-arac.service.d $B/var-lib-fridayis.mount $B/friday-bekci.service $B/friday.slice $B/tailscaled.service.d/paylasimli.conf
   rmdir $B/tailscaled.service.d 2>/dev/null || true
   rm -rf /opt/friday /opt/friday.onceki /opt/friday-bekci /etc/friday /var/lib/friday /var/lib/friday-alan.img /var/lib/friday-bekci /usr/local/bin/friday-sunucu /usr/local/bin/friday-bekci
