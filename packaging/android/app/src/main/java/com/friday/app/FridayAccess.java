@@ -11,6 +11,7 @@ import android.os.SystemClock;
 import android.provider.Settings;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -20,7 +21,7 @@ import java.util.concurrent.TimeUnit;
 /**
  * FRIDAY'in telefon ekranini okuyup kullandigi erisilebilirlik hizmeti. Pasiftir: olaylarda yalniz PhoneActions.whatsapp
  * bir gonderim bekletirken (arm, ~15 sn) WhatsApp gonder tusuna BIR KEZ basar; baska hicbir olayda bir sey yapmaz.
- * Ekran kontrolu (screen / tap / type / back / home / recents / scroll / instagram) yalniz PC'den bir phone_do komutu
+ * Ekran kontrolu (screen / tap / type / back / home / recents / scroll / instagram) yalniz FRIDAY'den bir phone_do komutu
  * geldiginde, komutu calistiran arka plan is parcacigindan cagrilir. Yapilandirma: res/xml/friday_access.xml.
  */
 public class FridayAccess extends AccessibilityService {
@@ -30,6 +31,8 @@ public class FridayAccess extends AccessibilityService {
     /** Son ekran dokumundeki numarali ogeler ("tap 3" icin). */
     private static final List<AccessibilityNodeInfo> last = new ArrayList<>();
     static final int MAX_NODES = 150;
+    /** Son dokumun metni yetersizdi: ekran goruntusune de bakilmali. */
+    volatile boolean sonEksik;
 
     /** Gonderim bekletir; tiklaninca sayac sifirlanir. */
     static synchronized CountDownLatch arm(long ms) {
@@ -142,11 +145,45 @@ public class FridayAccess extends AccessibilityService {
         return n.isClickable() && !shortId(n).isEmpty();
     }
 
+    /** On plandaki uygulamanin penceresi. "Hey Friday" paneli onundeyse (o sirada gorunmez yapilmistir) arkasindaki uygulama. */
     AccessibilityNodeInfo root() {
-        AccessibilityNodeInfo r = getRootInActiveWindow();
-        if (r != null) return r;
-        SystemClock.sleep(300);
-        return getRootInActiveWindow();
+        AccessibilityNodeInfo r = null;
+        for (int i = 0; i < 10; i++) {
+            if (i > 0) SystemClock.sleep(120);
+            r = AsistanActivity.visible ? behind() : getRootInActiveWindow();
+            if (r != null && !(AsistanActivity.visible && pkgOf(r).equals(getPackageName()))) return r;
+        }
+        return r;   // FRIDAY uygulamasinin kendisi acikti ya da pencere yok
+    }
+
+    private AccessibilityNodeInfo behind() {
+        AccessibilityNodeInfo own = null;
+        for (AccessibilityWindowInfo w : getWindows()) {   // ustten alta
+            if (w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
+            AccessibilityNodeInfo r = w.getRoot();
+            if (r == null) continue;
+            if (!pkgOf(r).equals(getPackageName())) return r;
+            if (own == null) own = r;
+        }
+        return own;
+    }
+
+    /** Icerigi cogunlukla resim ve video olan, yazilarini erisilebilirlige eksik veren uygulamalar. */
+    static final java.util.Set<String> GORSEL = new java.util.HashSet<>(java.util.Arrays.asList("com.instagram.android",
+        "com.instagram.barcelona", "com.zhiliaoapp.musically", "com.ss.android.ugc.trill", "com.snapchat.android"));
+
+    /** Metin listesi ekrani anlatmaya yetmiyor mu: hic pencere yok, birkac kisa yazi var ya da gorsel bir uygulama. */
+    static boolean eksik(String pkg, List<AccessibilityNodeInfo> nodes) {
+        if (GORSEL.contains(pkg)) return true;
+        int n = 0, chars = 0;
+        for (AccessibilityNodeInfo x : nodes) {
+            String t = str(x.getText());
+            if (t.isEmpty()) t = str(x.getContentDescription());
+            if (t.isEmpty()) continue;
+            n++;
+            chars += t.length();
+        }
+        return n < 5 || chars < 60;
     }
 
     static String pkgOf(AccessibilityNodeInfo root) { return root == null ? "" : str(root.getPackageName()); }
@@ -157,11 +194,11 @@ public class FridayAccess extends AccessibilityService {
         for (int i = 0; i < n.getChildCount() && out.size() < MAX_NODES; i++) collect(n.getChild(i), out, depth + 1);
     }
 
-    static String line(int i, AccessibilityNodeInfo n) {
+    static String line(int i, AccessibilityNodeInfo n, int max) {
         StringBuilder b = new StringBuilder().append(i).append('.');
         String t = str(n.getText()), d = str(n.getContentDescription()), id = shortId(n);
-        if (!t.isEmpty()) b.append(" \"").append(clip(t, 70)).append('"');
-        if (!d.isEmpty() && !d.equals(t)) b.append(" desc=\"").append(clip(d, 60)).append('"');
+        if (!t.isEmpty()) b.append(" \"").append(clip(t, max)).append('"');
+        if (!d.isEmpty() && !d.equals(t)) b.append(" desc=\"").append(clip(d, max)).append('"');
         if (!id.isEmpty()) b.append(" id=").append(clip(id, 40));
         List<String> f = new ArrayList<>();
         if (n.isClickable() || n.isLongClickable()) f.add("tıklanır");
@@ -174,16 +211,20 @@ public class FridayAccess extends AccessibilityService {
     }
 
     /** On plandaki pencerenin numarali dokumu; numaralar "tap N" / "type N|metin" icin saklanir. */
-    String screen(int maxLines, int maxChars) {
+    String screen(int maxLines, int maxChars) { return screen(maxLines, maxChars, 70); }
+
+    String screen(int maxLines, int maxChars, int maxText) {
         AccessibilityNodeInfo root = root();
+        sonEksik = true;
         if (root == null) return "Ekran okunamadı (etkin pencere yok).";
         List<AccessibilityNodeInfo> nodes = new ArrayList<>();
         collect(root, nodes, 0);
         synchronized (last) { last.clear(); last.addAll(nodes); }
+        sonEksik = eksik(pkgOf(root), nodes);
         StringBuilder b = new StringBuilder("Uygulama: ").append(pkgOf(root)).append(" (").append(nodes.size()).append(" öğe)");
         int shown = 0;
         for (int i = 0; i < nodes.size() && shown < maxLines; i++) {
-            String l = line(i + 1, nodes.get(i));
+            String l = line(i + 1, nodes.get(i), maxText);
             if (b.length() + l.length() + 1 > maxChars) break;
             b.append('\n').append(l);
             shown++;

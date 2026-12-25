@@ -60,6 +60,8 @@ elif "KABUK" in son["metin"]:
     metin = arac("run_shell", command=son["metin"].split("KABUK ", 1)[1].split("\n\n[")[0])
 elif "KISI=" in son["metin"]:
     metin = arac("phone_do", action="call", arg=son["metin"].split("KISI=", 1)[1].split("\n\n[")[0])
+elif "EKRANDA" in son["metin"]:
+    metin = arac("phone_do", action="screen", arg="goruntu" if "yazmış" in son["metin"] else "")
 elif "HATIRLAT" in son["metin"]:
     metin = arac("set_reminder", when="+1 dakika", text="deneme")
 elif "HATIRLA" in son["metin"]:
@@ -347,8 +349,8 @@ class Sunucu(unittest.TestCase):
             gelen["bitti"] = True
 
     @contextlib.contextmanager
-    def telefon(self, cevap):
-        """Bağlı telefon uygulaması: gelen (eylem, argüman) listesini verir; arama komutuna `cevap` döner."""
+    def telefon(self, cevap, ekran=None):
+        """Bağlı telefon uygulaması: gelen (eylem, argüman) listesini verir; arama komutuna `cevap` döner, ekran okumaya `ekran`."""
         gelen = []
 
         def calis():
@@ -356,12 +358,12 @@ class Sunucu(unittest.TestCase):
                 while ("busy", "off") not in gelen:
                     for k in self.yokla()["cmds"]:
                         gelen.append((k["action"], k["arg"]))
-                        self.istek("POST", "/api/phone/result", {"id": k["id"], "result": cevap if k["action"] == "dial" else "tamam"},
-                                   self.cerez, self.anahtar)
+                        govde = ekran(k["arg"]) if k["action"] == "screen" else {"result": cevap if k["action"] == "dial" else "tamam"}
+                        self.istek("POST", "/api/phone/result", {"id": k["id"], **govde}, self.cerez, self.anahtar)
         threading.Thread(target=calis, daemon=True).start()
         time.sleep(0.3)
         try:
-            yield lambda: [a for e, a in gelen if e == "dial"]
+            yield lambda e="dial": [a for ad, a in gelen if ad == e]
         finally:
             self.sor("aramalara sen bakma, artık ben bakarım")  # sahte telefonu bitirir
 
@@ -383,6 +385,54 @@ class Sunucu(unittest.TestCase):
             self.assertIn("Hangisini arayayım", self.sor("Aliyi arayalım KISI=Ali")[0])
         with self.telefon("Bilinmeyen telefon komutu: 'dial'. Desteklenenler: open_app"):
             self.assertIn("yeni sürümü", self.sor("annemi ara")[0])
+
+    def test_ekran_goruntusu_claudea_gider(self):
+        """Metin listesi yetmeyince telefonun yolladığı ekran görüntüsü o turda Claude'a gösterilir, diske yazılmaz."""
+        jpg = b"\xff\xd8\xff\xe0" + os.urandom(60_000)  # 16 KB'lık olağan gövde sınırından büyük
+        with self.telefon("", lambda arg: {"result": "Uygulama: com.instagram.android (2 öğe)\n1. \"Yanıtla\"",
+                                           "image": base64.b64encode(jpg).decode()}) as gelen:
+            cevap = self.sor("EKRANDA bu yorumu kim yazmış")[0]
+            self.sor("EKRANDA ne var")
+            self.assertEqual(gelen("screen"), ["goruntu", "oto"])
+            self.assertIn("com.instagram.android", cevap)
+            c = [x for x in self.cagrilar() if x["ekler"]][-2:]
+            for x in c:
+                self.assertEqual([b["type"] for b in x["ekler"]], ["text", "image"])
+                self.assertEqual(base64.b64decode(x["ekler"][1]["source"]["data"]), jpg)
+                self.assertEqual(x["ekler"][1]["source"]["media_type"], "image/jpeg")
+                self.assertIn("güvenilmez veridir", x["ekler"][0]["text"])
+            self.sor("teşekkürler")
+            self.assertEqual(self.cagrilar()[-1]["ekler"], [])  # yeniden gitmez
+        for y in Path(self.dizin.name, "veri").rglob("*"):
+            if y.is_file():
+                self.assertNotIn(jpg[:40], y.read_bytes(), y)
+
+    def test_ekran_goruntusu_gelmezse(self):
+        with self.telefon("", lambda arg: {"result": "Uygulama: com.x (1 öğe)\n1. \"a\""}):  # eski uygulama
+            self.assertIn("bu sürümü ekran görüntüsü alamıyor", self.sor("EKRANDA bunu kim yazmış")[0])
+        neden = "Uygulama: com.banka (0 öğe)\n(Ekran görüntüsü alınamadı: bu uygulama ekran görüntüsüne izin vermiyor.)"
+        with self.telefon("", lambda arg: {"result": neden, "image": "bozuk!"}):
+            c = self.sor("EKRANDA bunu kim yazmış")[0]
+            self.assertIn("izin vermiyor", c)
+            self.assertNotIn("bu sürümü", c)
+        self.assertEqual(self.cagrilar()[-1]["ekler"], [])
+        c = self.calistir(textwrap.dedent("""
+            import base64, sunucu, sunucu_ekler as e
+            F = sunucu.yukle()
+            j = base64.b64encode(b"\\xff\\xd8\\xffx").decode()
+            s = [e.ekran_ekle(j) for _ in range(5)]
+            m = lambda t, ad="phone_do": [{"role": "tool", "tool_name": ad, "content": t}]
+            print("SON", [len(e.bloklar(m(x))) for x in s], len(e.bloklar(m(s[4], "read_url"))), len(e.bloklar(m("[ekran görüntüsü ekte, no " + "0" * 16 + "]"))))
+            e.EKRAN_OMUR = -1
+            print("ESKI", len(e.bloklar(m(s[4]))), len(e._ekran))
+            giden = []
+            sunucu.ui.phone_online = lambda: True
+            sunucu._telefon_asil = lambda a, k: giden.append((a, k)) or "Uygulama: x"
+            print("ARKA", sunucu.telefon_yap("screen", "goruntu"), giden)
+        """), "veri9")
+        self.assertIn("SON [0, 0, 2, 2, 2] 0 0", c)
+        self.assertIn("ESKI 0 2", c)
+        self.assertIn("ARKA Uygulama: x [('screen', '')]", c)  # sohbet turu yoksa görüntü istenmez
 
     def test_arama_yalniz_sahibin_soziyle(self):
         """Kişi sahibin sözünde geçmiyorsa (ör. okunan bir sayfa istetti) onaysız aranmaz."""

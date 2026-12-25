@@ -10,6 +10,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
@@ -19,6 +20,9 @@ import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 /**
  * "Hey Friday", asistan tusu ve ana ekran widget'i bunu acar. FRIDAY uygulamasi acilmaz; ekran oldugu gibi gorunur, altta
@@ -30,6 +34,7 @@ import android.widget.ScrollView;
 public class AsistanActivity extends Activity implements Ses.Host, Istemci.Dinleyici {
     static final int CLOSE_MS = 4000, REQ_MIC = 1, LOGO = 478;   // dp: isik halesiyle birlikte, kurenin yaricapi bunun 6,5'te biri
     static volatile boolean visible;   // PhoneActions: panel ekrandayken uygulama acilabilir
+    private static volatile AsistanActivity current;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable autoClose = this::finish;
@@ -48,6 +53,7 @@ public class AsistanActivity extends Activity implements Ses.Host, Istemci.Dinle
     @SuppressWarnings("deprecation")
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        current = this;
         if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true); }
         else getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -319,6 +325,34 @@ public class AsistanActivity extends Activity implements Ses.Host, Istemci.Dinle
 
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
 
+    // ------------------------------------------------------------------ ekran okunurken yol verme (PhoneActions, arka plan)
+
+    /** FRIDAY ekrana bakarken panel bir anligina gorunmez olur; dokunma da almaz ki sistem arkadaki pencereyi bildirsin.
+     *  Panel ekranda degilse false. */
+    static boolean hide(boolean on) {
+        AsistanActivity a = current;
+        if (a == null || on && !visible) return false;
+        CountDownLatch done = new CountDownLatch(1);
+        a.main.post(() -> {
+            WindowManager.LayoutParams p = a.getWindow().getAttributes();
+            int f = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+            p.flags = on ? p.flags | f : p.flags & ~f;
+            p.alpha = on ? 0f : 1f;
+            a.getWindow().setAttributes(p);
+            done.countDown();
+        });
+        try { return done.await(1, TimeUnit.SECONDS) || on; } catch (InterruptedException e) { return true; }
+    }
+
+    /** Dokunma, yazma, geri: panel arkaya gecer, komut asil uygulamada calisir; cevap sesli okunur. */
+    static void stepAside() {
+        AsistanActivity a = current;
+        if (a == null || !visible) return;
+        a.main.post(() -> a.moveTaskToBack(true));
+        for (int i = 0; i < 15 && visible; i++) SystemClock.sleep(100);
+        SystemClock.sleep(300);
+    }
+
     // ------------------------------------------------------------------ yasam dongusu
 
     @Override protected void onResume() {
@@ -343,6 +377,7 @@ public class AsistanActivity extends Activity implements Ses.Host, Istemci.Dinle
     }
 
     @Override protected void onDestroy() {
+        if (current == this) current = null;
         main.removeCallbacksAndMessages(null);
         if (net != null) { if (waiting && !hidden) net.cancel(); net.close(); }
         if (ses != null) ses.close();

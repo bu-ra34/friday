@@ -125,6 +125,13 @@ Uygulamalar > FRIDAY > ⋮ > **Kısıtlanmış ayarlara izin ver**.
 - Yazı boyutu, açık / koyu görünüm, renk, cevap özeni, girişli cihazlar ve uygulama ayarları aynı menüde.
 - Açık bir sohbet varken ana ekranda **Sohbet** düğmesi, sohbette ev düğmesi çıkar.
 - Küre telefonun tam çözünürlüğünde çizilir. Uygulama arka plandayken, ekran kapalıyken ve araba modunda çizim durur.
+- **"Ekranda ne yazıyor?", "bu yorumu kim yazmış?":** FRIDAY ekrandaki uygulamanın yazılarını okur; yazılar yetmiyorsa (resim,
+  video, Instagram gibi) ekran görüntüsü alıp ona bakar. Bakarken kendi panelini bir an gizler, arkadaki uygulamayı görür. Bir yere
+  dokunması ya da kaydırması gerekirse panel arkaya geçer, cevap sesli gelir.
+  - Görüntü cevap için Claude'a gider; telefona ve FRIDAY'in klasörüne ayrıca kaydedilmez, o sohbetin Claude kaydında kalır ve sohbet
+    silinince silinir.
+  - Android 11 ve FRIDAY'in erişilebilirlik izni gerekir. Kilitli ekranda ve görüntüyü engelleyen uygulamalarda (banka gibi) çalışmaz.
+  - Yalnız sunucudaki FRIDAY'e bağlıyken görüntüye bakar; bilgisayardaki FRIDAY yazıları okur.
 - Sayfa sunucudan gelir: önce sunucu güncellenir (`friday/sunucu/guncelle.sh`), sonra APK kurulur. Sürüm 18 de yeni sayfayı açar,
   yalnız eski çubuk üstte kalır.
 - Yazı tipi Inter'dir (SIL OFL 1.1, `ui/yazi/LICENSE.txt`).
@@ -150,3 +157,5 @@ Uygulamalar > FRIDAY > ⋮ > **Kısıtlanmış ayarlara izin ver**.
 11. Ana ekranda yana kaydır: Kartlar geliyor, küre takılmadan küçülüyor. Menüden Günün Akışı'nı seç, uygulamayı kapatıp aç.
 12. "Hey Friday", sonra "bitir"; bir daha "Hey Friday", sonra "uygulamayı aç". Boş yere dokununca da kapanıyor.
 13. Kendi ikinci numarana sesle mesaj iste: soruya "hayır" deyince gitmiyor, "evet" deyince gidiyor.
+14. Instagram'da bir videonun yorumları açıkken "Hey Friday, bu yorumu kim yazmış?": panel bir an kaybolup dönüyor, cevap doğru
+    kişiyi söylüyor. "Ekran görüntüsü alınamadı" derse Ayarlar > Erişilebilirlik > FRIDAY'i bir kez kapatıp açın.

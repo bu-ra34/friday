@@ -425,9 +425,11 @@ public class LinkService extends Service {
         wl.acquire(60000);
         try {
             String result;
-            try { synchronized (phone) { result = phone.run(cmd.optString("action", ""), cmd.optString("arg", "")); } }
+            byte[][] image = {null};
+            try { synchronized (phone) { result = phone.run(cmd.optString("action", ""), cmd.optString("arg", ""), image); } }
             catch (Throwable t) { result = "Hata: " + t.getClass().getSimpleName() + ": " + t.getMessage(); }
             JSONObject body = new JSONObject().put("id", id).put("result", result == null ? "" : result);
+            if (image[0] != null) body.put("image", android.util.Base64.encodeToString(image[0], android.util.Base64.NO_WRAP));
             for (int tries = 0; tries < 3; tries++) {  // cevap kaybolmasin; komut tekrar CALISTIRILMAZ, sadece cevap
                 try {
                     Sunucu.http("POST", base + "/api/phone/result", body.toString(), token, cookie, CONNECT_MS, 15000, null);

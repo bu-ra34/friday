@@ -86,7 +86,10 @@ final class PhoneActions {
 
     /** Her eylem UI is parcaciginda calisir (pencere parlakligi, startActivity), en cok 6 sn beklenir.
      *  whatsapp istisna: cagiran (arka plan) is parcaciginda calisir, Gonder tiklamasini ~8 sn bekler. */
-    String run(String action, String arg) {
+    String run(String action, String arg) { return run(action, arg, null); }
+
+    /** image: "screen" komutunun ekran goruntusu (JPEG) buraya konur; null = cagiran goruntu tasiyamiyor. */
+    String run(String action, String arg, byte[][] image) {
         final String a = action == null ? "" : action.trim().toLowerCase(Locale.ROOT);
         final String s = arg == null ? "" : arg.trim();
         if (a.equals("call")) return CallAgent.CALL_MOVED;  // 1.6: sesli arama PC'deki WhatsApp Desktop'tan
@@ -109,7 +112,7 @@ final class PhoneActions {
         }
         if (a.equals("whatsapp") || SCREEN_ACTIONS.contains(a)) {
             if (Looper.myLooper() == Looper.getMainLooper()) return "Bu telefon komutu ana iş parçacığında çalıştırılamaz.";
-            try { return a.equals("whatsapp") ? whatsapp(s) : screenAction(a, s); }
+            try { return a.equals("whatsapp") ? whatsapp(s) : screenAction(a, s, image); }
             catch (Throwable t) { return "Hata: " + t.getClass().getSimpleName() + ": " + t.getMessage(); }
         }
         final String[] out = {null};
@@ -492,7 +495,7 @@ final class PhoneActions {
         return "Ekranı kontrol edemiyorum: FRIDAY uygulamasının " + ACCESS_HOWTO;
     }
 
-    private String screenAction(String a, String s) throws Exception {
+    private String screenAction(String a, String s, byte[][] image) throws Exception {
         if (a.equals("wait")) {
             long ms = 1000;
             try { ms = Long.parseLong(s.replaceAll("[^0-9]", "")); } catch (NumberFormatException ignored) { }
@@ -504,17 +507,30 @@ final class PhoneActions {
         String bad = accessProblem();
         if (bad != null) return bad;
         FridayAccess fa = FridayAccess.get();
+        if (a.equals("screen")) return screen(fa, s.toLowerCase(Locale.ROOT), image);
+        AsistanActivity.stepAside();  // dokunma ve kaydirma "Hey Friday" paneline degil, arkasindaki uygulamaya gitsin
         switch (a) {
-            case "screen": {
-                KeyguardManager km = (KeyguardManager) act.getSystemService(Context.KEYGUARD_SERVICE);
-                String lock = km != null && km.isKeyguardLocked() ? "(Telefon kilitli: kilit ekranı görünüyor.)\n" : "";
-                return lock + fa.screen(200, 3000);
-            }
             case "tap": return fa.tap(s);
             case "type": return fa.type(s);
             case "scroll": return fa.scroll(s);
             default: return fa.global(a);  // back / home / recents
         }
+    }
+
+    /** Numarali metin listesi. arg: "" = yalniz metin, "oto" = metin yetmiyorsa ekran goruntusu de, "goruntu" = her zaman.
+     *  "Hey Friday" paneli okuma boyunca gizlenir; yoksa FRIDAY arkadaki uygulamayi degil kendini gorur. */
+    private String screen(FridayAccess fa, String mode, byte[][] image) {
+        boolean force = mode.equals("goruntu");
+        boolean hid = AsistanActivity.hide(true);
+        try {
+            if (hid) android.os.SystemClock.sleep(250);
+            KeyguardManager km = (KeyguardManager) act.getSystemService(Context.KEYGUARD_SERVICE);
+            boolean locked = km != null && km.isKeyguardLocked();
+            String t = (locked ? "(Telefon kilitli: kilit ekranı görünüyor.)\n" : "") + fa.screen(200, 6000, 220);
+            if (locked || !(force || mode.equals("oto") && fa.sonEksik)) return t;
+            String why = image == null ? "arka plan bağlantısı kapalı" : Goruntu.al(fa, image);
+            return why == null ? t : t + "\n(Ekran görüntüsü alınamadı: " + why + ".)";
+        } finally { if (hid) AsistanActivity.hide(false); }
     }
 
     // ------------------------------------------------------------------ Instagram DM ("kullaniciadi|mesaj")

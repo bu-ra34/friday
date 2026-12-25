@@ -127,7 +127,11 @@ CEVAPLA = (" Aramalar: action='busy', arg='on' / 'off' / 'status' / 'missed on' 
 ARA_ENGEL = ("Aramayı ekrandan başlatma: action='call', arg='kişi ya da numara' kullan. Telefon normal hattan arar, sahip kendisi "
              "konuşur. Gelen aramaları reddedip SMS atmak için action='busy', arg='on'.")
 HARITA = (" HARİTA: yol tarifi = action='navigate', arg='adres ya da yer adı' (ya da 'enlem,boylam|ad'); haritada arama = "
-          "action='maps', arg='aranan'. Şu anki yer = action='location'. Araba modu = action='car_mode', arg='on' / 'off'.")
+          "action='maps', arg='aranan'. Şu anki yer = action='location'. Araba modu = action='car_mode', arg='on' / 'off'."
+          " EKRANA BAKMA: action='screen' metin listesi yetmezse ekran görüntüsünü de getirir. Resim, video, grafik ya da "
+          "\"bunu kim yazmış\", \"yorumlarda ne diyor\" gibi görünüşe bağlı sorularda, ya da listede aradığın yoksa, "
+          "arg='goruntu' ver: görüntü her zaman gelir. FRIDAY'in kendi paneli okuma sırasında gizlenir.")
+ESKI_GORUNTU = "(Ekran görüntüsü gelmedi: telefondaki FRIDAY uygulamasının bu sürümü ekran görüntüsü alamıyor.)"
 ESKI_UYGULAMA = ("Aranamadı: telefondaki FRIDAY uygulamasının bu sürümü normal hattan arayamıyor. Uygulamanın yeni sürümü kurulunca "
                  "arayabilirim.")
 ALAN = os.environ.get("FRIDAY_ALAN", "/var/lib/fridayis/alan")  # araç işçisinin çalışma klasörü (bilgi amaçlı)
@@ -138,6 +142,7 @@ def yetenekler(acik):
              "söylediklerini hatırlama, eski sohbetlerde arama, hedef takibi, rutinler",
              "hatırlatma ve randevu (telefona bildirim gelir)", "saat, döviz, hava, namaz vakti",
              "telefonda: alarm, zamanlayıcı, uygulama açma, ses, el feneri, WhatsApp ve Instagram mesajı, ekrandan işlem, "
+             "ekrandaki yazıları okuma, yetmezse ekran görüntüsüne bakma, "
              "birini arama (normal hattan, siz konuşursunuz), meşgulken aramayı reddedip SMS atma"]
     if "run_shell" in acik:
         satir.append("kendi çalışma alanında komut, Python, dosya, belge ve kod işleri; uzun işleri arka planda yürütme")
@@ -149,7 +154,7 @@ def yetenekler(acik):
     if "spotify_now" in acik:
         satir.append("Spotify listeleri: çalma, oluşturma, şarkı ekleme")
     return ("Sunucudaki FRIDAY (bilgisayar kapalıyken de açık):\n" + "\n".join("- " + x for x in satir)
-            + "\nBurada olmayanlar: bilgisayarı ve oradaki dosyaları yönetme, ekran, kamera, FRIDAY'in "
+            + "\nBurada olmayanlar: bilgisayarı ve oradaki dosyaları yönetme, bilgisayarın ekranı, kamera, FRIDAY'in "
               "sizin yerinize konuştuğu arama. Bunlar "
               "bilgisayardaki FRIDAY'de.")
 
@@ -433,7 +438,21 @@ def telefon_yap(action, arg=""):
         kisi = str(arg).replace(":", "|", 1 if "|" not in str(arg) else 0).partition("|")[0].strip()
         if kisi and not _sahip_soyledi(kisi) and not F.confirm_always("mesaj", f"{kisi} kişisine {a} mesajı: {str(arg)[:300]}"):
             return "Gönderilmedi: onay verilmedi."
+    if a == "screen":
+        return telefon_ekran(arg)
     return _telefon_asil(a, arg)
+
+
+def telefon_ekran(arg=""):
+    """Metin listesi; yetmiyorsa ya da istendiyse ekran görüntüsü de. Görüntü yalnız sohbet turunda istenir: arka plan
+    işlerinin Claude'a görüntü gösterecek oturumu yok."""
+    istendi = bool(re.search(r"g[oö]r[uü]nt|resim|foto|image|shot", str(arg), re.I))
+    if not (oturumlar and oturumlar.tur):
+        return _telefon_asil("screen", "")
+    r = str(_telefon_asil("screen", "goruntu" if istendi else "oto"))
+    if istendi and r.startswith(("Uygulama:", "Ekran okunamadı")) and not re.search("ekran görüntüsü", r, re.I):
+        r += "\n" + ESKI_GORUNTU
+    return r
 
 
 def _sahip_soyledi(kisi):
@@ -636,6 +655,7 @@ def yukle():
     ana, ekler = sunucu_ana, sunucu_ekler
     os.environ["CLAUDE_CODE_TMPDIR"] = str(VERI / "claude-gecici")  # Claude Code gönderilen resmin kopyasını buraya yazar
     ekler.KLASOR = VERI / "ekler"
+    ui.phone_image = ekler.ekran_ekle
     ekler.ISCI = dosya_oku if isci else None
     guvenilmez, baslik = guard.is_untrusted, F.history.make_title
     guard.is_untrusted = lambda m: guvenilmez(m) or ekler.guvenilmez_mi(m)
@@ -662,7 +682,7 @@ def yukle():
 
     # telefon: arayanın adı ve SMS metni telefondan / bilgisayardan gelir; "aramaları cevapla" anahtarının sahibi telefondur
     F.bridge.CALL_TAP_BLOCK = ARA_ENGEL
-    ui.PHONE_SLOW.update(dial=15.0, location=16.0, play_search=12.0, notif_reply=12.0)
+    ui.PHONE_SLOW.update(dial=15.0, location=16.0, screen=25.0, play_search=12.0, notif_reply=12.0)
     calls._prefs = lambda: {"owner_name": _oku("sahip.json", "")}
     calls.NOTIFY, F.announce = bildir, lambda metin: bildir("FRIDAY", metin)
     _arama_asil, calls.handle = calls.handle, arama_olayi
