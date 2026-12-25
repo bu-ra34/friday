@@ -407,7 +407,7 @@ class Versions(unittest.TestCase):
     def test_single_source_of_truth(self):
         self.assertEqual(version.VERSION, "1.1")
         gradle = (BASE / "packaging" / "android" / "app" / "build.gradle").read_text(encoding="utf-8")
-        self.assertIn("versionCode 16 ", gradle)
+        self.assertIn("versionCode 17 ", gradle)
         self.assertIn("version.py", gradle)
 
     def test_compare(self):

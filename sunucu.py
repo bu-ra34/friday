@@ -25,6 +25,7 @@ import hmac
 import ipaddress
 import json
 import os
+import re
 import secrets
 import socket
 import sys
@@ -68,8 +69,11 @@ LANGUAGE RULE: Always reply ONLY in Turkish.
 ABOUT THIS COPY OF YOU:
 - You are the server copy of FRIDAY. The user reaches you from their phone while their own computer is off.
 - You run on a small always-on Linux server, NOT on the user's computer. You cannot see or control that computer, its
-  files, screen, camera, music or programs, and you cannot make voice calls. If asked, say in one sentence that this needs
-  the FRIDAY on their computer, then offer what you can do here.
+  files, screen, camera, music or programs. If asked, say in one sentence that this needs the FRIDAY on their computer,
+  then offer what you can do here.
+- "X'i ara" / "call X" means: make the user's PHONE dial X on the normal line and the user talks. Do it at once with
+  `phone_do` (action='call', arg='X'); never answer that you cannot call. Only YOU cannot speak on a call: if the user wants
+  you to tell the other person something, say so in one sentence and offer to dial for them or to send a WhatsApp message.
 {araclar}
 - You have a separate memory from the FRIDAY on the computer: you only know the facts listed below and what was said here.
 - When asked what you can do, call `my_capabilities`.
@@ -90,7 +94,7 @@ TOOL RULES:
 - For current or unknown information: `web_search`, then `read_url` on the 1-2 best results, then answer only from what
   you read and name the sources.
 - For reminders and appointments use `set_reminder` / `add_event`; they arrive as a notification on the phone.
-- For anything on the phone (alarm, timer, app, message, volume, call rejecting) use `phone_do`. Report its result exactly.
+- For anything on the phone (alarm, timer, app, message, volume, calling someone, call rejecting) use `phone_do`. Report its result exactly.
 - NEVER invent tool results.
 
 Known facts about the user:
@@ -108,7 +112,13 @@ KOMUT_TANIMI = {
 
 CEVAPLA = (" Aramalar: action='busy', arg='on' / 'off' / 'status' / 'missed on' / 'missed off' telefondaki 'Aramaları FRIDAY "
            "cevaplasın' anahtarıdır: açıkken telefon hücresel aramayı reddedip arayana SMS atar, SMS'le not alır. "
-           "'Kim aradı / kim yazdı' = recent_calls. Sesli arama (call) buradan yapılamaz.")
+           "'Kim aradı / kim yazdı' = recent_calls. BİRİNİ ARAMA: 'X'i ara' = action='call', arg='kişi adı (rehberdeki gibi) ya "
+           "da numara'. Telefon normal hattan arar, SAHİP KENDİSİ konuşur; FRIDAY konuşmaz ve bir şey iletemez. Kişi belirsizse "
+           "telefon sorar, soruyu aynen ilet; sonra seçilen kişinin tam adıyla yeniden çağır.")
+ARA_ENGEL = ("Aramayı ekrandan başlatma: action='call', arg='kişi ya da numara' kullan. Telefon normal hattan arar, sahip kendisi "
+             "konuşur. Gelen aramaları reddedip SMS atmak için action='busy', arg='on'.")
+ESKI_UYGULAMA = ("Aranamadı: telefondaki FRIDAY uygulamasının bu sürümü normal hattan arayamıyor. Uygulamanın yeni sürümü kurulunca "
+                 "arayabilirim.")
 ALAN = os.environ.get("FRIDAY_ALAN", "/var/lib/fridayis/alan")  # araç işçisinin çalışma klasörü (bilgi amaçlı)
 
 
@@ -117,7 +127,7 @@ def yetenekler(acik):
              "söylediklerini hatırlama, eski sohbetlerde arama, hedef takibi, rutinler",
              "hatırlatma ve randevu (telefona bildirim gelir)", "saat, döviz, hava, namaz vakti",
              "telefonda: alarm, zamanlayıcı, uygulama açma, ses, el feneri, WhatsApp ve Instagram mesajı, ekrandan işlem, "
-             "meşgulken aramayı reddedip SMS atma"]
+             "birini arama (normal hattan, siz konuşursunuz), meşgulken aramayı reddedip SMS atma"]
     if "run_shell" in acik:
         satir.append("kendi çalışma alanında komut, Python, dosya, belge ve kod işleri; uzun işleri arka planda yürütme")
     if "read_mail" in acik:
@@ -125,7 +135,8 @@ def yetenekler(acik):
     if "spotify_play" in acik:
         satir.append("Spotify")
     return ("Sunucudaki FRIDAY (bilgisayar kapalıyken de açık):\n" + "\n".join("- " + x for x in satir)
-            + "\nBurada olmayanlar: bilgisayarı ve oradaki dosyaları yönetme, ekran, kamera, sesli arama. Bunlar "
+            + "\nBurada olmayanlar: bilgisayarı ve oradaki dosyaları yönetme, ekran, kamera, FRIDAY'in "
+              "sizin yerinize konuştuğu arama. Bunlar "
               "bilgisayardaki FRIDAY'de.")
 
 
@@ -370,13 +381,61 @@ def _sahip_ogren(ad):
 
 
 def telefon_yap(action, arg=""):
-    """bridge.phone_do'nun sunucu hâli: sesli arama yok (o, bilgisayardaki WhatsApp'tan yapılır)."""
+    """bridge.phone_do'nun sunucu hâli: "call" normal hattan arar (sahip konuşur); FRIDAY'in konuştuğu WhatsApp araması
+    ve kurulumu bilgisayardadır."""
     a = str(action).strip().lower()
-    if a in ("call", "call_setup", "call_pc_status"):
-        return "Sesli arama yapılamadı: aramalar bilgisayardaki FRIDAY'den yapılır, bilgisayar açık olmalı."
+    if a in ("call_setup", "call_pc_status"):
+        return "FRIDAY'in konuştuğu WhatsApp aramaları yalnız bilgisayardaki FRIDAY'den yapılır, bilgisayar açık olmalı."
+    if a in ("call", "dial"):
+        return telefon_ara(str(arg).partition("|")[0])
     if not ui.phone_online():
         return F.bridge.OFFLINE
     return _telefon_asil(a, arg)
+
+
+def _sahip_soyledi(kisi):
+    """Aranacak kişi ya da numara sahibin son üç mesajında geçiyor mu? Okunan bir sayfa ya da mail başka birini aratamasın."""
+    s = F.LIVE.get("session")
+    metin = " ".join([str(m.get("content") or "").split("\n\n[")[0] for m in (s.messages if s else []) if m.get("role") == "user"][-3:])
+    if (rakam := re.sub(r"\D", "", kisi)):
+        return len(rakam) >= 3 and rakam[-10:] in re.sub(r"\D", "", metin)
+    fold = F.toolroute.fold
+    sozler = re.findall(r"\w+", fold(metin))
+    adlar = [k for k in re.findall(r"\w+", fold(kisi)) if len(k) > 1]
+    # ek almış hâli de sayılır: "ahmet" ~ "ahmedi", "annem" ~ "annemi"
+    return bool(adlar) and any(s.startswith(k[:max(3, len(k) - 1)]) for k in adlar for s in sozler)
+
+
+def telefon_ara(kisi):
+    """Telefon normal hattan arar, sahip konuşur. Kişi sahibin kendi sözünde geçmiyorsa önce onay kartı sorulur."""
+    kisi = " ".join(kisi.split())[:80]
+    if not kisi:
+        return "Kimi arayayım, Efendim?"
+    if not ui.phone_online():
+        return F.bridge.OFFLINE
+    if getattr(F.BG, "quiet", False) or not (_sahip_soyledi(kisi) or F.confirm_always("telefon araması", f"{kisi} aransın mı?")):
+        return f"Aranmadı: {kisi} için onay verilmedi."
+    r = str(_telefon_asil("dial", kisi))
+    if r.startswith("Bilinmeyen telefon komutu"):
+        return ESKI_UYGULAMA
+    return r.removeprefix("ASK|")
+
+
+# "annemi ara", "babamı arar mısın": yalnız arama, iletilecek söz yok
+_ARA = re.compile(r"^\s*(?:hey\s+)?(?:friday\s*,?\s+)?(?P<kisi>.{2,40}?)(?:['’]?(?:y?[ıiuü]|n[ıiuü]))\s+(?:telefon(?:la|dan)\s+)?(?:bir\s+)?"
+                  r"ara(?:sana|r\s*m[ıi]s[ıi]n(?:[ıi]z)?|y[ıi]ver|y[ıi]n)?(?:\s+(?:lütfen|hadi|hemen))?\s*[.!?]*\s*$", re.I)
+
+
+def arama_niyeti(user):
+    """Yakınlar ("annemi ara") modele sormadan aranır. Aranamadıysa ya da kim olduğu belirsizse None: soruyu model sorar,
+    böylece sonraki "ikincisi" sözünün neye ait olduğunu bilir."""
+    m = _ARA.match(str(user or ""))
+    if not m or not ui.phone_online() or not re.fullmatch(F.bridge._KIN, m["kisi"].strip(), re.I):
+        return None
+    r = str(_telefon_asil("dial", m["kisi"].strip()))
+    if r.startswith("Bilinmeyen telefon komutu"):
+        r = ESKI_UYGULAMA
+    return None if r.startswith("ASK|") else r
 
 
 def arama_olayi(istek):
@@ -525,16 +584,25 @@ def yukle():
         acik |= ISCI
         F.TOOLS.update({ad: _isci_araci(ad) for ad in ISCI}, run_background=run_background)
     F.TOOLS["my_capabilities"] = lambda topic="": yetenekler(acik)
-    _telefon_asil, F.bridge.phone_do, F.TOOLS["phone_do"] = F.bridge.phone_do, telefon_yap, telefon_yap
+    _telefon_asil, F.TOOLS["phone_do"] = F.bridge.phone_do, telefon_yap
+    # bridge.call_intent buradan geçer: "X'i ara, şunu söyle" bilgisayarda FRIDAY'in konuştuğu aramadır, burada model karar verir
+    F.bridge.phone_do = lambda action, arg="": None if action == "call" else telefon_yap(action, arg)
     for ad in set(F.TOOLS) - acik:
         del F.TOOLS[ad]
     F.ALL_TOOL_SPECS[:] = [json.loads(json.dumps(s).replace(json.dumps(F.bridge.CALL_HINT)[1:-1], CEVAPLA))
                            for s in F.ALL_TOOL_SPECS if s["function"]["name"] in acik]
     for s in F.ALL_TOOL_SPECS:
+        if s["function"]["name"] == "phone_do":
+            fn = s["function"]
+            fn["description"] = fn["description"].replace("; sesli arama bilgisayardaki WhatsApp Desktop'tan)", ")").replace(
+                "FRIDAY'in sesi karşıya gitmez; arama", "arama")
+            arg = fn["parameters"]["properties"]["arg"]
+            arg["description"] = arg["description"].replace("'kişi|amaç ve kısıtlar'", "'kişi ya da numara'")
         s["function"]["description"] = KOMUT_TANIMI.get(s["function"]["name"], s["function"]["description"])
     F.TOOL_SPECS[:] = F.ALL_TOOL_SPECS
 
     # telefon: arayanın adı ve SMS metni telefondan / bilgisayardan gelir; "aramaları cevapla" anahtarının sahibi telefondur
+    F.bridge.CALL_TAP_BLOCK, ui.PHONE_SLOW["dial"] = ARA_ENGEL, 15.0
     calls._prefs = lambda: {"owner_name": _oku("sahip.json", "")}
     calls.NOTIFY, F.announce = bildir, lambda metin: bildir("FRIDAY", metin)
     _arama_asil, calls.handle = calls.handle, arama_olayi
@@ -571,6 +639,8 @@ def yukle():
     F.build_system = build_system
 
     def quick_command(user):
+        if (cevap := arama_niyeti(user)):
+            return cevap
         if (cevap := F.bridge.call_intent(user)):  # "aramaları sen cevapla": modele bırakılmaz
             return cevap
         n = F.datetime.now()

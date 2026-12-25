@@ -925,11 +925,11 @@ public class MainActivity extends Activity {
 
     static final int REQ_CALL = 2;
     static final int REQ_ALL = 3;
-    static final String K_PERMS = "perms_v161";  // 1.6.1: tek "Izinleri ver" akisi bir kez kendiliginden gosterilir
+    static final String K_PERMS = "perms_v17";  // tek "Izinleri ver" akisi: yeni izin (1.7: arama yapma) gelince bir kez gosterilir
     static final String[] CALL_PERMS = {Manifest.permission.ANSWER_PHONE_CALLS,
         Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_CALL_LOG,
         Manifest.permission.SEND_SMS, Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS,
-        Manifest.permission.READ_CONTACTS};
+        Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE};
 
     /** Eksik izinler. all=false: yalniz temel (mikrofon, bildirim, kisiler); all=true: arama ve SMS de. */
     private java.util.List<String> missingPerms(boolean all) {
@@ -966,15 +966,15 @@ public class MainActivity extends Activity {
                 + "Arama ve SMS izinleri — meşgulken (meşgul modu ya da Rahatsız Etme) gelen aramayı FRIDAY birkaç "
                 + "çalıştan sonra reddeder ve arayana tek bir SMS atar: \"" + SmsAgent.smsText(this) + "\" Arayan "
                 + "SMS'le cevap verirse FRIDAY kısa bir yazışmayla not alır (en çok 5 mesaj, 1 saat) ve size özetler.\n"
-                + "• Telefon: çalan aramayı görmek ve reddetmek\n"
+                + "• Telefon: çalan aramayı görmek ve reddetmek, \"annemi ara\" deyince aramak (siz konuşursunuz)\n"
                 + "• Arama kayıtları: arayan numarayı okumak için\n"
                 + "• SMS gönderme: arayana bilgi SMS'i ve cevaplar için\n"
                 + "• SMS alma/okuma: YALNIZ az önce reddedilen numaradan gelen cevabı görmek için; diğer SMS'lerinize "
                 + "dokunulmaz\n"
                 + "• Kişiler: arayanın adını özete yazmak ve bilgisayardan \"annemi ara\" gibi isimleri bulmak için\n\n"
                 + "Kurallar: yalnız cep numaralarına SMS (kısa kodlara, sabit hatlara asla), aynı numaraya en çok "
-                + "30 dakikada bir. FRIDAY kod, şifre, ödeme bilgisi asla vermez. Sesli aramalar bilgisayardaki "
-                + "WhatsApp Desktop'tan yapılır.")
+                + "30 dakikada bir. FRIDAY kod, şifre, ödeme bilgisi asla vermez. FRIDAY'in kendisinin konuştuğu "
+                + "aramalar bilgisayardaki WhatsApp Desktop'tan yapılır.")
             .setPositiveButton("İzinleri ver", (d, w) -> requestPermissions(need.toArray(new String[0]), REQ_ALL))
             .setNegativeButton("Sonra", (d, w) -> prompting = false)
             .setOnCancelListener(d -> prompting = false).show();

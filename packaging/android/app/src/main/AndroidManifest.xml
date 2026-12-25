@@ -25,6 +25,8 @@
          SMS (SmsAgent/SmsReceiver): reddedilen arayana bilgi SMS'i ve kisa yazisma; yalniz acik penceredeki numara. -->
     <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <!-- "Annemi ara" (dial, 1.7): telefon normal hattan arar, sahip kendisi konusur -->
+    <uses-permission android:name="android.permission.CALL_PHONE" />
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
     <uses-permission android:name="android.permission.SEND_SMS" />
     <uses-permission android:name="android.permission.RECEIVE_SMS" />

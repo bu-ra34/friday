@@ -72,7 +72,13 @@ final class Ses implements RecognitionListener {
         host.talkEnded(why);
     }
 
+    /** FRIDAY'in baslattigi ya da suren telefon gorusmesi: konusma sessizce biter, cevap ekranda kalir. */
+    private boolean phoneCall() {
+        return CallAgent.inCall(act) || android.os.SystemClock.elapsedRealtime() - CallAgent.dialedAt < 10000;
+    }
+
     private void listen() {
+        if (phoneCall()) { end(""); return; }
         if (rec == null) {
             rec = SpeechRecognizer.createSpeechRecognizer(act);
             rec.setRecognitionListener(this);
@@ -89,6 +95,7 @@ final class Ses implements RecognitionListener {
     /** FRIDAY'in cevabi: oku, bitince yeniden dinle. */
     void answer(String text) {
         if (!active) return;
+        if (phoneCall()) { end(""); return; }
         String t = text.replaceAll("(?s)```.*?```", " Kodu ekrana yazdım. ").replaceAll("https?://\\S+", "")
             .replaceAll("[*_#`]", "").trim();
         if (t.length() > 900) t = t.substring(0, 900) + ". Devamı ekranda.";

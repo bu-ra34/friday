@@ -200,7 +200,7 @@ class Busy(unittest.TestCase):
                        "DEFAULT_DELAY_SEC = 6", "tm.endCall()", "SmsAgent.afterReject", "contactCommand",
                        "ANSWER_PHONE_CALLS", "CALL_MOVED"):
             self.assertIn(needle, agent)
-        for gone in ("acceptRingingCall", "placeCall", "EXTRA_START_CALL_WITH_SPEAKERPHONE", "audioCommand",
+        for gone in ("acceptRingingCall", "EXTRA_START_CALL_WITH_SPEAKERPHONE", "audioCommand",
                      "USAGE_VOICE_COMMUNICATION", "CallService"):
             self.assertNotIn(gone, agent)
         self.assertFalse((JAVA / "CallService.java").exists())
@@ -231,7 +231,7 @@ class Busy(unittest.TestCase):
         for needle in ("Rahatsız Etme açıkken aramaları reddet ve SMS at", "Arama ve SMS izinleri", "Meşgul modu",
                        "SEND_SMS", "RECEIVE_SMS"):
             self.assertIn(needle, main)
-        for gone in ("Ses testi", "Arama ses yöntemi", "CALL_PHONE"):
+        for gone in ("Ses testi", "Arama ses yöntemi"):
             self.assertNotIn(gone, main)
         self.assertEqual(main.count("Kısıtlanmış ayarlara izin ver"), 1)
         link = (JAVA / "LinkService.java").read_text(encoding="utf-8")
@@ -241,8 +241,14 @@ class Busy(unittest.TestCase):
                      ".CallReceiver", ".SmsReceiver", "android.provider.Telephony.SMS_RECEIVED",
                      "android.permission.BROADCAST_SMS", "android.intent.action.PHONE_STATE"):
             self.assertIn(perm, man)
-        for gone in ("CALL_PHONE", ".CallService"):
-            self.assertNotIn(gone, man)
+        self.assertNotIn(".CallService", man)
+        # normal hattan arama (sahip konuşur): izin var, istenir; ayar kodları (* #) aranmaz, belirsiz ad sorulur
+        self.assertIn("android.permission.CALL_PHONE", man)
+        self.assertIn("Manifest.permission.CALL_PHONE}", (JAVA / "MainActivity.java").read_text(encoding="utf-8"))
+        ca = (JAVA / "CallAgent.java").read_text(encoding="utf-8")
+        for parca in ("placeCall", 'w.contains("*")', "sureMatch(w, label)", "inCall(c)", "ACTION_DIAL"):
+            self.assertIn(parca, ca)
+        self.assertEqual((JAVA / "Ses.java").read_text(encoding="utf-8").count("if (phoneCall()) { end"), 2)
         # mikrofon servisi yalnız "Hey Friday" için (Uyandirma), aramalar için değil
         self.assertEqual(re.findall(r'<service android:name="(\S+)"[^>]*"microphone"', man), [".Uyandirma"])
 

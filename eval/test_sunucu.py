@@ -53,6 +53,8 @@ if son["rol"] == "arac":
     metin = "Efendim, sonuç: " + son["sonuc"][:300]
 elif "KABUK" in son["metin"]:
     metin = arac("run_shell", command=son["metin"].split("KABUK ", 1)[1].split("\n\n[")[0])
+elif "KISI=" in son["metin"]:
+    metin = arac("phone_do", action="call", arg=son["metin"].split("KISI=", 1)[1].split("\n\n[")[0])
 elif "HATIRLAT" in son["metin"]:
     metin = arac("set_reminder", when="+1 dakika", text="deneme")
 elif "HATIRLA" in son["metin"]:
@@ -160,6 +162,7 @@ class Sunucu(unittest.TestCase):
         try:
             while True:
                 satir = r.fp.readline().decode("utf-8")
+                self.assertTrue(satir, "olay akışı kesildi")
                 if not satir.startswith("data: "):
                     continue
                 o = json.loads(satir[6:])
@@ -206,6 +209,7 @@ class Sunucu(unittest.TestCase):
         self.assertNotIn("ozet", liste[0])
         self.istek("POST", "/api/action", {"action": "cihaz_sil", "args": {"no": liste[-1]["no"]}}, self.cerez, self.anahtar)
         self.assertEqual(self.istek("GET", f"/api/memory?t={self.anahtar}", cerez=cerez)[0], 403)
+        time.sleep(2.5)  # silinen cihaz için açık akışlar en geç 2 sn içinde kesilir; sonraki teste sarkmasın
 
     def test_cerez_anahtarsiz_yetmez(self):
         self.assertEqual(self.istek("GET", "/api/memory", cerez=self.cerez)[0], 404)
@@ -336,6 +340,88 @@ class Sunucu(unittest.TestCase):
             self.assertEqual(gelen["busy"], ["on"])
         finally:
             gelen["bitti"] = True
+
+    @contextlib.contextmanager
+    def telefon(self, cevap):
+        """Bağlı telefon uygulaması: gelen (eylem, argüman) listesini verir; arama komutuna `cevap` döner."""
+        gelen = []
+
+        def calis():
+            with contextlib.suppress(OSError, http.client.HTTPException):
+                while ("busy", "off") not in gelen:
+                    for k in self.yokla()["cmds"]:
+                        gelen.append((k["action"], k["arg"]))
+                        self.istek("POST", "/api/phone/result", {"id": k["id"], "result": cevap if k["action"] == "dial" else "tamam"},
+                                   self.cerez, self.anahtar)
+        threading.Thread(target=calis, daemon=True).start()
+        time.sleep(0.3)
+        try:
+            yield lambda: [a for e, a in gelen if e == "dial"]
+        finally:
+            self.sor("aramalara sen bakma, artık ben bakarım")  # sahte telefonu bitirir
+
+    def test_birini_ara_normal_hattan(self):
+        with self.telefon("Aranıyor: Annem.") as aranan:
+            n = len(self.cagrilar())
+            self.assertIn("Aranıyor: Annem.", self.sor("Annemi ara")[0])
+            self.assertIn("Aranıyor", self.sor("babamı arar mısın?")[0])
+            self.assertEqual(aranan(), ["Annem", "babam"])
+            self.assertEqual(len(self.cagrilar()), n)  # yakınlar modele sorulmadan aranır
+            self.sor("annemi ara ve geç kalacağımı söyle")  # iletilecek söz var: aranmaz, model karar verir
+            self.assertEqual(len(aranan()), 2)
+            self.assertEqual(len(self.cagrilar()), n + 1)
+            self.assertIn("Aranıyor", self.sor("Ahmedi arayalım KISI=Ahmet Yılmaz|selam söyle")[0])
+            self.assertEqual(aranan()[-1], "Ahmet Yılmaz")
+
+    def test_arama_belirsizse_sorar_eski_uygulamada_soyler(self):
+        with self.telefon("ASK|Hangisini arayayım, Efendim? Ali Kaya, Ali Can"):
+            self.assertIn("Hangisini arayayım", self.sor("Aliyi arayalım KISI=Ali")[0])
+        with self.telefon("Bilinmeyen telefon komutu: 'dial'. Desteklenenler: open_app"):
+            self.assertIn("yeni sürümü", self.sor("annemi ara")[0])
+
+    def test_arama_yalniz_sahibin_soziyle(self):
+        """Kişi sahibin sözünde geçmiyorsa (ör. okunan bir sayfa istetti) onaysız aranmaz."""
+        kod = textwrap.dedent("""
+            import types, sunucu
+            F = sunucu.yukle()
+            cevrimici, aranan, soru = [False], [], []
+            sunucu.ui.phone_online = lambda: cevrimici[0]
+            sunucu._telefon_asil = lambda a, k: aranan.append((a, k)) or "Aranıyor: " + k + "."
+            F.confirm_always = lambda tur, metin: soru.append(metin) or False
+            s = types.SimpleNamespace(messages=[{"role": "user", "content": "Ahmedi ara\\n\\n[Şu an: 25.12.2026 22:10]"}])
+            F.LIVE["session"] = s
+            print("KAPALI", sunucu.telefon_ara("Ahmet"))
+            cevrimici[0] = True
+            for k in ("Ahmet", "Zeynep", "0900 111 22 33", "2512", ""):
+                print("ARA", k, "->", sunucu.telefon_ara(k))
+            s.messages.append({"role": "user", "content": "0532 111 22 33 numarasını ara"})
+            print("NO", sunucu.telefon_ara("+90 532 111 2233"))
+            F.BG.quiet = True
+            print("ARKA", sunucu.telefon_ara("Ahmet"))
+            F.BG.quiet = False
+            print("ARANAN", aranan)
+            print("SORU", soru)
+            for t in ("annemi ara", "Annemi arar mısın?", "hey friday, babamı ara lütfen", "interneti ara", "annemi ara geç kalacağım de"):
+                aranan.clear(); print("NIYET", t, "->", sunucu.arama_niyeti(t), aranan)
+            d = next(x for x in F.ALL_TOOL_SPECS if x["function"]["name"] == "phone_do")
+            print("TANIM", "WhatsApp Desktop" in str(d), "sahip kendisi konuşur" in str(d).lower().replace("i̇", "i"), "amaç" in str(d))
+            print("SISTEM", "cannot make voice calls" in F.build_system())
+        """)
+        o = subprocess.run([sys.executable, "-c", kod], cwd=KOK, capture_output=True, text=True, encoding="utf-8",
+                           env={**self.env, "FRIDAY_SUNUCU_VERI": str(Path(self.dizin.name) / "veri3")}, timeout=60)
+        c = o.stdout
+        self.assertIn("KAPALI Telefon bağlı değil", c, o.stderr[-2000:])
+        self.assertIn("ARA Ahmet -> Aranıyor: Ahmet.", c)
+        for k in ("Zeynep", "0900 111 22 33", "2512"):
+            self.assertIn(f"ARA {k} -> Aranmadı", c)
+        self.assertIn("NO Aranıyor", c)
+        self.assertIn("ARKA Aranmadı", c)
+        self.assertIn("ARANAN [('dial', 'Ahmet'), ('dial', '+90 532 111 2233')]", c)
+        self.assertIn("SORU ['Zeynep aransın mı?', '0900 111 22 33 aransın mı?', '2512 aransın mı?']", c)
+        self.assertEqual(re.findall(r"NIYET .* (\[.*\])", c),
+                         ["[('dial', 'annem')]", "[('dial', 'Annem')]", "[('dial', 'babam')]", "[]", "[]"])
+        self.assertIn("TANIM False True False", c)
+        self.assertIn("SISTEM False", c)
 
     def test_ic_ag_okunmaz(self):
         self.assertIn("iç ağ", self.sor("ICAG")[0])

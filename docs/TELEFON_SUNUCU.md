@@ -62,6 +62,19 @@ Anahtar aynı: **Aramaları FRIDAY cevaplasın**. Aramayı telefon reddeder ve S
 metni önce bilgisayardaki FRIDAY hazırlar, ona ulaşılamazsa sunucudaki. Tek SMS gider. Kurallar değişmedi: yalnız cep
 numarası, aynı numaraya 30 dakikada en çok bir, bir saatte en çok 5 cevap; kod, şifre ve ödeme bilgisi verilmez.
 
+## 7. "Annemi ara": telefon arar, siz konuşursunuz
+
+Sunucudaki FRIDAY'e "annemi ara" ya da "Ahmet'i ara" deyince telefon **normal hattan** arar, siz konuşursunuz.
+
+- Uygulamanın yeni sürümü (versionCode 17) ve sunucunun güncel hâli birlikte gerekir. Eski uygulamada FRIDAY "yeni sürüm
+  gerekiyor" der, öbür işler çalışmaya devam eder.
+- Yeni sürüm ilk açılışta izin ekranını bir kez gösterir: **Telefon** iznini verin. İzin yoksa numara tuş takımına yazılır,
+  yeşil tuşa siz basarsınız.
+- Ad birden çok kişiye uyuyorsa ya da rehberde tam yoksa aramaz, sorar. Sözünüzde geçmeyen birini (ör. okuduğu bir sayfa
+  istediyse) ancak onay kartıyla arar. 112 gibi kısa numaraları yalnız tuş takımına yazar, `*` ve `#` kodlarını hiç aramaz.
+- FRIDAY görüşmede konuşamaz, bir şey iletemez. Görüşme başlayınca sesli sohbet kendiliğinden biter.
+- Uygulama bilgisayardaki FRIDAY'e bağlıyken "ara" eskisi gibi bilgisayardaki WhatsApp'tan yapılır.
+
 ## Güvenlik
 
 - Anahtarı olmayan biri adresi bulsa bile boş bir "bulunamadı" görür, orada FRIDAY olduğunu anlayamaz.
@@ -75,4 +88,4 @@ numarası, aynı numaraya 30 dakikada en çok bir, bir saatte en çok 5 cevap; k
 3. Mikrofon, ana ekran tuşu ve "Hey Friday" ile birer soru.
 4. "Dün hey friday dedim" gibi bir cümlede uyanmıyor.
 5. "Bir dakika sonra bana su içmemi hatırlat": uygulama kapalıyken bildirim geliyor.
-6. Arama ve SMS'i yalnız **kendi ikinci numaranla** dene.
+6. Arama reddetme, SMS ve "ara" komutunu yalnız **kendi ikinci numaranla** dene.
