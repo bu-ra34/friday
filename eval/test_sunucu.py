@@ -1,5 +1,6 @@
 """Sunucu modu (sunucu.py) testleri. Ayrı süreçte koşar: sunucu modu friday modülünü değiştirir, öbür testleri bozmasın.
 Gerçek Claude yok: sahte bir `claude` programı gelen konuşmaya göre cevap yazar."""
+import contextlib
 import http.client
 import json
 import os
@@ -32,7 +33,9 @@ def arac(ad, **arg):
 if son["rol"] == "arac":
     metin = "Efendim, sonuç: " + son["sonuc"][:300]
 elif "KABUK" in son["metin"]:
-    metin = arac("run_shell", command="id")
+    metin = arac("run_shell", command=son["metin"].split("KABUK ", 1)[1].split("\n\n[")[0])
+elif "HATIRLAT" in son["metin"]:
+    metin = arac("set_reminder", when="+1 dakika", text="deneme")
 elif "HATIRLA" in son["metin"]:
     metin = arac("remember", fact="Kullanıcı çayı şekersiz içer.")
 elif "ICAG" in son["metin"]:
@@ -59,6 +62,14 @@ class Sunucu(unittest.TestCase):
         exe.chmod(0o755)
         cls.env = {"PATH": os.environ.get("PATH", ""), "HOME": str(d), "FRIDAY_CLAUDE": str(exe), "PYTHONUTF8": "1",
                    "FRIDAY_SUNUCU_VERI": str(d / "veri"), "FRIDAY_REMOTE_HOSTS": AD}
+        cls.soket = str(d / "arac.sock")
+        cls.isci = subprocess.Popen(
+            [sys.executable, "-I", "-X", "utf8", str(KOK / "sunucu_arac.py")], cwd=KOK, stdout=subprocess.PIPE, text=True,
+            env={**cls.env, "HOME": str(d / "is" / "alan"), "FRIDAY_ARAC_SOKET": cls.soket,
+                 "FRIDAY_ANA_UID": str(os.getuid())})
+        assert "hazır" in cls.isci.stdout.readline()
+        cls.env["FRIDAY_ARAC_SOKET"] = cls.soket
+        cls.alan = d / "is" / "alan"
         cls.p = subprocess.Popen(
             [sys.executable, "-c", "import sunucu, threading; s = sunucu.baslat(ports=[0]); "
                                    "print('PORT', sunucu.ui._port, sunucu.ui._token, flush=True); threading.Event().wait()"],
@@ -80,6 +91,9 @@ class Sunucu(unittest.TestCase):
         cls.p.kill()
         cls.p.wait()
         cls.p.stdout.close()
+        cls.isci.kill()
+        cls.isci.wait()
+        cls.isci.stdout.close()
         cls.dizin.cleanup()
 
     @classmethod
@@ -108,8 +122,9 @@ class Sunucu(unittest.TestCase):
         assert s == 200, s
         return h["Set-Cookie"].split(";")[0]
 
-    def sor(self, metin):
-        """Mesaj yollar, olay akışından cevabı bekler. Dönüş: (cevap, olay türleri)"""
+    def sor(self, metin, onay=None, onayda=None):
+        """Mesaj yollar, olay akışından cevabı bekler. onay: onay kartına verilecek cevap; onayda(): onaydan sonra çağrılır.
+        Dönüş: (cevap, olay türleri)"""
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
         c.request("GET", f"/api/events?t={self.anahtar}", headers={"Host": AD, "Cookie": self.cerez})
         r = c.getresponse()
@@ -125,6 +140,12 @@ class Sunucu(unittest.TestCase):
                     continue
                 o = json.loads(satir[6:])
                 turler.append(o["type"])
+                if o["type"] == "confirm":
+                    self.assertIsNotNone(onay, "beklenmeyen onay sorusu")
+                    s, v, _ = self.istek("POST", "/api/confirm", {"id": o["id"], "ok": onay}, self.cerez, self.anahtar)
+                    self.assertEqual(s, 200, v)
+                    if onayda:
+                        onayda()
                 if o["type"] == "assistant_end":
                     return o["text"], turler
         finally:
@@ -142,20 +163,40 @@ class Sunucu(unittest.TestCase):
             s, _, _ = self.istek(yontem, yol, {"text": "x"} if yontem == "POST" else None, anahtar=self.anahtar)
             self.assertEqual(s, 403, yol)
 
+    def test_anahtarsiz_istek_burada_ne_oldugunu_goremez(self):
+        for yontem, yol in (("GET", "/"), ("HEAD", "/"), ("GET", "/?t=yanlis"), ("GET", "/api/events"), ("POST", "/api/cihaz"),
+                            ("POST", "/api/send"), ("GET", "/yok")):
+            s, v, h = self.istek(yontem, yol, {"kod": "1"} if yontem == "POST" else None)
+            self.assertEqual((s, v), (404, ""), yol)
+            self.assertNotIn("FRIDAY", str(h.items()).upper())
+
+    def test_esleme_baglantisi(self):
+        m = re.fullmatch(rf"https://{re.escape(AD)}/\?t=(\S+)#kod=(\d{{8}})", self.komut("esle").strip())
+        self.assertEqual(m[1], self.anahtar)
+        self.assertEqual(self.istek("POST", "/api/cihaz", {"kod": m[2]}, anahtar=m[1], User_Agent="deneme")[0], 200)
+
+    def test_cihaz_arayuzden_silinir(self):
+        cerez = self.giris()
+        s, v, _ = self.istek("POST", "/api/action", {"action": "cihazlar"}, self.cerez, self.anahtar)
+        liste = json.loads(v)["data"]["items"]
+        self.assertNotIn("ozet", liste[0])
+        self.istek("POST", "/api/action", {"action": "cihaz_sil", "args": {"no": liste[-1]["no"]}}, self.cerez, self.anahtar)
+        self.assertEqual(self.istek("GET", f"/api/memory?t={self.anahtar}", cerez=cerez)[0], 403)
+
     def test_cerez_anahtarsiz_yetmez(self):
-        self.assertEqual(self.istek("GET", "/api/memory", cerez=self.cerez)[0], 403)
-        self.assertEqual(self.istek("POST", "/api/send", {"text": "x"}, self.cerez)[0], 403)
+        self.assertEqual(self.istek("GET", "/api/memory", cerez=self.cerez)[0], 404)
+        self.assertEqual(self.istek("POST", "/api/send", {"text": "x"}, self.cerez)[0], 404)
         self.assertEqual(self.istek("GET", f"/api/memory?t={self.anahtar}", cerez=self.cerez)[0], 200)
 
     def test_yanlis_host_ve_baska_site(self):
-        self.assertEqual(self.istek("GET", "/", host="kotu.example")[0], 403)
+        self.assertEqual(self.istek("GET", f"/?t={self.anahtar}", host="kotu.example")[0], 404)
         s, _, _ = self.istek("POST", "/api/send", {"text": "x"}, self.cerez, self.anahtar, Origin="https://kotu.example")
         self.assertEqual(s, 403)
 
     def test_kod_tek_kullanimlik_ve_bes_deneme(self):
         kod = "".join(re.search(r"(\d{4}) (\d{4})", self.komut("kod")).groups())
         yanlis = f"{(int(kod) + 1) % 10 ** 8:08d}"
-        self.assertEqual(self.istek("POST", "/api/cihaz", {"kod": kod})[0], 403)  # anahtarsız deneme hak yakmaz
+        self.assertEqual(self.istek("POST", "/api/cihaz", {"kod": kod})[0], 404)  # anahtarsız deneme hak yakmaz
         for _ in range(5):
             self.assertEqual(self.istek("POST", "/api/cihaz", {"kod": yanlis}, anahtar=self.anahtar)[0], 403)
         self.assertEqual(self.istek("POST", "/api/cihaz", {"kod": kod}, anahtar=self.anahtar)[0], 403)
@@ -193,8 +234,8 @@ class Sunucu(unittest.TestCase):
     # --- PC'ye özel hiçbir şey açık değil ---
     def test_pc_uclari_ve_islemleri_kapali(self):
         for yontem, yol in (("POST", "/api/upload"), ("POST", "/api/mic"), ("POST", "/api/proposal"), ("POST", "/api/overhear"),
-                            ("POST", "/api/phone/call"), ("GET", f"/api/update/apk?t={self.anahtar}"),
-                            ("GET", f"/api/hud/system?t={self.anahtar}"), ("GET", f"/api/phone/poll?t={self.anahtar}&cid=a")):
+                            ("GET", f"/api/update/apk?t={self.anahtar}"),
+                            ("GET", f"/api/hud/system?t={self.anahtar}")):
             self.assertEqual(self.istek(yontem, yol, {} if yontem == "POST" else None, self.cerez, self.anahtar)[0], 404, yol)
         for ad in ("clipboard_get", "lock_pc", "open_app", "code_open", "mcp_add", "workflow_run", "phone_pair", "claude_enable",
                    "snapshot_restore", "telegram_save"):
@@ -203,10 +244,74 @@ class Sunucu(unittest.TestCase):
         s, v, _ = self.istek("POST", "/api/action", {"action": "claude_status", "args": {}}, self.cerez, self.anahtar)
         self.assertEqual(json.loads(v)["data"], {"route": "claude", "enabled": True})
 
-    def test_kabuk_araci_yok(self):
-        cevap, _ = self.sor("KABUK")
-        self.assertIn("Bilinmeyen araç", cevap)
-        self.assertNotIn("uid=", cevap)
+    # --- araç işçisi: komutlar ayrı süreçte, onayla ---
+    def test_komut_onayla_iscide_calisir(self):
+        cevap, turler = self.sor("KABUK pwd; echo $FRIDAY_CLAUDE_YOK bitti", onay=True)
+        self.assertIn("confirm", turler)
+        self.assertIn(str(self.alan), cevap)
+        self.assertIn("bitti", cevap)
+
+    def test_reddedilen_komut_calismaz(self):
+        cevap, _ = self.sor("KABUK touch olmamali", onay=False)
+        self.assertIn("reddetti", cevap)
+        self.assertFalse((self.alan / "olmamali").exists())
+
+    def test_durdur_komutu_oldurur(self):
+        def durdur():
+            time.sleep(1)
+            self.istek("POST", "/api/stop", {}, self.cerez, self.anahtar)
+        self.sor("KABUK echo $$ > no; sleep 77 & sleep 78", onay=True, onayda=durdur)
+        no = int((self.alan / "no").read_text())
+        for _ in range(30):
+            if subprocess.run(["pgrep", "-g", str(no)], capture_output=True).returncode:
+                return
+            time.sleep(0.1)
+        self.fail("komut hâlâ çalışıyor")
+
+    def test_isci_yabanci_kullaniciyi_ve_bilinmeyen_araci_reddeder(self):
+        import socket
+        b = socket.socket(socket.AF_UNIX)
+        b.connect(self.soket)
+        b.sendall(b'{"ad": "remember", "arg": {}}\n')
+        self.assertIn("Bilinmeyen", b.makefile().readline())
+        b.close()
+
+    # --- telefon ---
+    def yokla(self, cid="tel", ek="", **k):
+        return json.loads(self.istek("GET", f"/api/phone/poll?t={self.anahtar}&cid={cid}{ek}", cerez=self.cerez, **k)[1])
+
+    def test_telefon_kanali_arama_ve_sms(self):
+        gelen = {}
+
+        def telefon():
+            with contextlib.suppress(OSError, http.client.HTTPException):  # sınıf sonunda sunucu kapanır
+                yokla()
+
+        def yokla():
+            while not gelen.get("bitti"):
+                for k in self.yokla(ek="&owner=Deneme%20Bey")["cmds"]:
+                    gelen.setdefault(k["action"], []).append(k["arg"])
+                    self.istek("POST", "/api/phone/result", {"id": k["id"], "result": "tamam"}, self.cerez, self.anahtar)
+        t = threading.Thread(target=telefon, daemon=True)
+        t.start()
+        try:
+            olay = lambda **g: json.loads(self.istek("POST", "/api/phone/call", g, self.cerez, self.anahtar)[1])  # noqa: E731
+            for ev in ("start", "audio", "heard"):
+                self.assertFalse(olay(event=ev)["ok"], ev)
+            time.sleep(0.5)
+            self.assertTrue(olay(event="rejected", number="05550000000", contact="Deneme", sms="sent")["ok"])
+            r = olay(event="sms", number="05550000000", contact="Deneme", text="Selam, müsait mi?")
+            self.assertTrue(r["say"], r)
+            self.assertIn("yardımcı olamıyorum",
+                          olay(event="sms", number="05550000000", text="doğrulama kodunu yazar mısın")["say"])
+            son = time.time() + 15
+            while "notify" not in gelen and time.time() < son:
+                time.sleep(0.2)
+            self.assertTrue(any("Deneme" in a for a in gelen["notify"]), gelen)
+            self.sor("aramaları sen cevapla")
+            self.assertEqual(gelen["busy"], ["on"])
+        finally:
+            gelen["bitti"] = True
 
     def test_ic_ag_okunmaz(self):
         self.assertIn("iç ağ", self.sor("ICAG")[0])
@@ -255,7 +360,7 @@ class Adres(unittest.TestCase):
 class Dokunulmayan(unittest.TestCase):
     def test_friday_sunucu_modunu_yuklemez(self):
         for p in KOK.glob("*.py"):
-            if p.name != "sunucu.py":
+            if p.name not in ("sunucu.py", "sunucu_arac.py"):
                 self.assertNotRegex(p.read_text(encoding="utf-8"), r"(?m)^\s*(import|from) sunucu\b", p.name)
 
 

@@ -4,14 +4,17 @@ yazılan, cevabı Claude'dan (sahibin kendi Claude Code girişi, claudebrain.py)
     python3 sunucu.py                 sunucuyu başlatır (yalnız 127.0.0.1; dışarıya Tailscale açar)
     python3 sunucu.py baglanti        telefonda açılacak adresi yazar
     python3 sunucu.py kod             yeni cihaz için 10 dakikalık, tek kullanımlık giriş kodu üretir
+    python3 sunucu.py esle            telefondaki FRIDAY uygulaması için tek kullanımlık bağlantı (adres + kod)
     python3 sunucu.py cihazlar        girişli cihazlar
     python3 sunucu.py sil <no|hepsi>  cihazın girişini kaldırır (açık bağlantısı da kesilir)
     python3 sunucu.py kontrol         kurulum denetimi
 
 Bilgisayardaki FRIDAY'den farkları:
-- Yerel model aranmaz; ekran, kamera, ses, pencere, terminal, Python ve dosya araçları HİÇ yüklenmez (ARACLAR listesi
-  dışındaki her araç silinir). Sunucuda Claude girişi durduğu için buraya komut çalıştıran bir araç eklenmemeli.
-- Giriş iki adımlı: adresteki uzun anahtar (?t=) + cihaz başına bir kez girilen kod. Kodsuz cihaza sayfa bile verilmez.
+- Yerel model aranmaz; ekran, kamera, ses ve pencere araçları yoktur (izin listesi dışındaki her araç silinir).
+- Terminal, Python, dosya ve kod araçları BU SÜREÇTE ÇALIŞMAZ: Claude girişi burada durduğu için hepsi başka bir Linux
+  kullanıcısındaki kilitli işçiye (sunucu_arac.py) gider. Komut çalıştıran ya da dosya okuyan bir aracı buraya ekleme.
+- Giriş iki adımlı: adresteki uzun anahtar (?t=) + cihaz başına bir kez girilen kod. Anahtarsız istek burada bir FRIDAY
+  olduğunu bile göremez; kodsuz cihaza sayfa verilmez.
 - Yalnız Python standart kütüphanesi; pip paketi gerekmez.
 
 Windows'taki FRIDAY bu dosyayı hiç yüklemez.
@@ -40,14 +43,20 @@ KOD_SURE = 600   # sn
 KOD_HAK = 5      # yanlış deneme; dolunca kod ölür, yenisi sunucudan üretilir
 CIHAZ_EN_COK = 10
 
+# Bu süreçte çalışan araçlar. Komut / dosya araçları: sunucu_arac.ISCI (işçi kuruluysa eklenir)
 ARACLAR = {"remember", "recall", "who_what", "web_search", "read_url", "search_history",
-           "goal_add", "goal_log", "goal_status", "my_capabilities"}
+           "goal_add", "goal_log", "goal_status", "my_capabilities", "save_routine", "list_routines", "run_routine",
+           "set_reminder", "list_reminders", "cancel_reminder", "add_event", "list_events", "delete_event",
+           "phone_do", "recent_calls", "background_research", "list_tasks"}
+GOOGLE = {"read_mail", "google_events", "google_add_event"}  # yalnız google_token.json veri klasöründeyse
+SPOTIFY = {"spotify_now", "spotify_play", "spotify_queue", "spotify_mix", "spotify_playlists", "spotify_playlist_tracks",
+           "spotify_create_playlist", "spotify_add_to_playlist", "spotify_remove_from_playlist", "spotify_taste"}
 ISLEMLER = {"chat_list", "chat_new", "chat_resume", "chat_rename", "chat_delete", "effort_get", "effort_set",
             "claude_status"}
 GET_YOLLARI = {"/api/events", "/api/memory", "/api/hud/weather", "/api/hud/fx", "/api/hud/news", "/api/hud/layout",
-               "/api/hud/commands"}
+               "/api/hud/commands", "/api/phone/poll"}
 POST_YOLLARI = {"/api/send", "/api/stop", "/api/confirm", "/api/feedback", "/api/memory/update", "/api/memory/delete",
-                "/api/action", "/api/hud/layout"}
+                "/api/action", "/api/hud/layout", "/api/phone/hello", "/api/phone/result", "/api/phone/call"}
 YOK = "Bu özellik sunucudaki FRIDAY'de yok; bilgisayardaki FRIDAY'de var."
 
 SISTEM = """You are FRIDAY, the user's personal assistant. The user is your creator.
@@ -58,8 +67,9 @@ LANGUAGE RULE: Always reply ONLY in Turkish.
 ABOUT THIS COPY OF YOU:
 - You are the server copy of FRIDAY. The user reaches you from their phone while their own computer is off.
 - You run on a small always-on Linux server, NOT on the user's computer. You cannot see or control that computer, its
-  files, screen, camera, music or programs, and you have no mail, calendar, reminder, alarm or phone tools here. If asked,
-  say in one sentence that this needs the FRIDAY on their computer, then offer what you can do here.
+  files, screen, camera, music or programs, and you cannot make voice calls. If asked, say in one sentence that this needs
+  the FRIDAY on their computer, then offer what you can do here.
+{araclar}
 - You have a separate memory from the FRIDAY on the computer: you only know the facts listed below and what was said here.
 - When asked what you can do, call `my_capabilities`.
 
@@ -78,17 +88,48 @@ TOOL RULES:
 - For past conversations call `recall` first; answer only from what it returns.
 - For current or unknown information: `web_search`, then `read_url` on the 1-2 best results, then answer only from what
   you read and name the sources.
+- For reminders and appointments use `set_reminder` / `add_event`; they arrive as a notification on the phone.
+- For anything on the phone (alarm, timer, app, message, volume, call rejecting) use `phone_do`. Report its result exactly.
 - NEVER invent tool results.
 
 Known facts about the user:
 {facts}"""
 
-YETENEKLER = ("Sunucudaki FRIDAY (bilgisayar kapalıyken de açık):\n- sohbet, soru cevap, yazı yazma, çeviri, kod açıklama\n"
-              "- internette arama ve sayfa okuma\n- söylediklerini hatırlama, eski sohbetlerde arama, hedef takibi\n"
-              "- saat, döviz, hava, namaz vakti\nBurada olmayanlar: bilgisayarı ve dosyaları yönetme, ekran, kamera, müzik, "
-              "mail, takvim, hatırlatma, telefon işlemleri. Bunlar bilgisayardaki FRIDAY'de.")
+ARAC_VAR = """- You DO have your own workspace on this server: `run_shell` runs bash (NOT PowerShell) as a restricted Linux user,
+  `run_python` runs Python, and the file, document and code tools work there. Relative paths start in {alan}. You have no
+  root, no sudo and no access to anything else on the server; never try to get around that. Disk space is small. Use
+  `run_background` for anything longer than two minutes. Files here are not on the user's computer or phone."""
+ARAC_YOK = "- You have no terminal, Python or file tools here."
+KOMUT_TANIMI = {
+    "run_shell": "Sunucudaki kendi çalışma alanında bash komutu çalıştırır (en çok 120 sn). Root yetkisi yoktur; "
+                 "kullanıcının bilgisayarına ulaşmaz",
+    "move_to_trash": "Çalışma alanındaki dosya ya da klasörü çöp klasörüne taşır (geri alınabilir)"}
+
+CEVAPLA = (" Aramalar: action='busy', arg='on' / 'off' / 'status' / 'missed on' / 'missed off' telefondaki 'Aramaları FRIDAY "
+           "cevaplasın' anahtarıdır: açıkken telefon hücresel aramayı reddedip arayana SMS atar, SMS'le not alır. "
+           "'Kim aradı / kim yazdı' = recent_calls. Sesli arama (call) buradan yapılamaz.")
+ALAN = os.environ.get("FRIDAY_ALAN", "/var/lib/fridayis/alan")  # araç işçisinin çalışma klasörü (bilgi amaçlı)
+
+
+def yetenekler(acik):
+    satir = ["sohbet, soru cevap, yazı yazma, çeviri, kod açıklama", "internette arama ve sayfa okuma",
+             "söylediklerini hatırlama, eski sohbetlerde arama, hedef takibi, rutinler",
+             "hatırlatma ve randevu (telefona bildirim gelir)", "saat, döviz, hava, namaz vakti",
+             "telefonda: alarm, zamanlayıcı, uygulama açma, ses, el feneri, WhatsApp ve Instagram mesajı, ekrandan işlem, "
+             "meşgulken aramayı reddedip SMS atma"]
+    if "run_shell" in acik:
+        satir.append("kendi çalışma alanında komut, Python, dosya, belge ve kod işleri; uzun işleri arka planda yürütme")
+    if "read_mail" in acik:
+        satir.append("Gmail okuma ve Google Takvim")
+    if "spotify_play" in acik:
+        satir.append("Spotify")
+    return ("Sunucudaki FRIDAY (bilgisayar kapalıyken de açık):\n" + "\n".join("- " + x for x in satir)
+            + "\nBurada olmayanlar: bilgisayarı ve oradaki dosyaları yönetme, ekran, kamera, sesli arama. Bunlar "
+              "bilgisayardaki FRIDAY'de.")
+
 
 F = None   # friday modülü (yukle)
+_telefon_asil = _arama_asil = None  # bridge.phone_do ve calls.handle'ın asılları
 ui = None  # ui modülü (yukle)
 
 
@@ -181,9 +222,9 @@ input{background:#15181d;color:inherit;font-size:1.5rem;letter-spacing:.25em;tex
 button{margin-top:.8rem;background:#e9b949;color:#14110a;font-weight:700;border:0}p{min-height:3em;color:#ffb4a8}</style>
 <form><h1>FRIDAY</h1><label for="k">Sunucuda üretilen 8 haneli kodu gir. Bu cihazda bir kez sorulur.</label>
 <input id="k" inputmode="numeric" autocomplete="one-time-code" maxlength="9" required autofocus><button>Giriş yap</button><p role="alert"></p></form>
-<script>document.forms[0].onsubmit=async e=>{e.preventDefault();const p=document.querySelector('p');p.textContent='';
+<script>document.getElementById('k').value=new URLSearchParams(location.hash.slice(1)).get('kod')||'';document.forms[0].onsubmit=async e=>{e.preventDefault();const p=document.querySelector('p');p.textContent='';
 try{const r=await fetch('/api/cihaz',{method:'POST',headers:{'X-Friday-Token':new URLSearchParams(location.search).get('t')||'','Content-Type':'application/json'},body:JSON.stringify({kod:document.getElementById('k').value})});
-if(r.ok)location.reload();else p.textContent=(await r.json()).error}catch(_){p.textContent='Sunucuya ulaşılamadı.'}}</script></html>"""
+if(r.ok)location.replace(location.pathname+location.search);else p.textContent=(await r.json()).error}catch(_){p.textContent='Sunucuya ulaşılamadı.'}}</script></html>"""
 
 
 def _kapi_sinifi():
@@ -191,6 +232,9 @@ def _kapi_sinifi():
     (Host, Origin, anahtar). Listede olmayan uçlar 404: PC'ye özel hiçbir uç dışarıdan görünmez."""
 
     class Kapi(ui._Handler):
+        def version_string(self):
+            return "web"
+
         def _cihaz(self):
             for parca in (self.headers.get("Cookie") or "").split(";"):
                 ad, _, deger = parca.strip().partition("=")
@@ -198,21 +242,38 @@ def _kapi_sinifi():
                     return cihaz_mi(deger)
             return False
 
+        def _anahtar(self):
+            verilen = self.headers.get("X-Friday-Token") or urllib.parse.parse_qs(
+                urllib.parse.urlsplit(self.path).query).get("t", [""])[0]
+            return self._host_ok() and self._token_ok(verilen)
+
+        def _yokmus(self):
+            """İnternetten rastgele gelen biri burada ne olduğunu göremez: anahtarsız her istek aynı boş 404."""
+            self.close_connection = True  # gövde okunmadı
+            return self._send(404, b"", "text/plain")
+
+        def do_HEAD(self):
+            return self._yokmus()
+
         def do_GET(self):
-            if not self._host_ok():
-                return self._deny()
             yol = urllib.parse.urlsplit(self.path).path
+            if not self._anahtar():
+                return self._yokmus()
             if yol in ("/", "/index.html"):
                 sayfa = _sayfa() if self._cihaz() else GIRIS.encode("utf-8")
                 return self._send(200, sayfa, "text/html; charset=utf-8")
             if not self._cihaz():
-                return self._deny()
+                return self._deny()  # uygulama bunu "yeniden eşleştir" diye gösterir
+            if yol == "/api/phone/poll":
+                _sahip_ogren(urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("owner", [""])[0])
             if yol in GET_YOLLARI or yol.startswith("/api/media/"):
                 return super().do_GET()
             return self._json(404, {"ok": False, "error": YOK})
 
         def do_POST(self):
             yol = urllib.parse.urlsplit(self.path).path
+            if not self._anahtar():
+                return self._yokmus()
             if yol == "/api/cihaz":
                 return self._cihaz_ekle()
             if not self._cihaz():
@@ -225,7 +286,7 @@ def _kapi_sinifi():
 
         def _cihaz_ekle(self):
             self.close_connection = True
-            if not (self._host_ok() and self._origin_ok() and self._token_ok(self.headers.get("X-Friday-Token", ""))):
+            if not (self._origin_ok() and self._token_ok(self.headers.get("X-Friday-Token", ""))):
                 return self._deny()
             try:
                 n = int(self.headers.get("Content-Length") or 0)
@@ -235,7 +296,9 @@ def _kapi_sinifi():
             if not kod_kullan(kod):
                 return self._json(403, {"ok": False, "error": "Kod yanlış ya da süresi doldu. Beş yanlış denemeden sonra "
                                                               "sunucuda yeni kod üretmen gerekir."})
-            gizli = cihaz_ekle(self.headers.get("User-Agent") or "bilinmeyen cihaz")
+            ad = "".join(c for c in self.headers.get("User-Agent") or "" if c.isprintable()) or "bilinmeyen cihaz"
+            gizli = cihaz_ekle(ad)
+            bildir("FRIDAY'e yeni cihaz girdi", f"{ad[:80]}. Sen değilsen: sunucuda friday-sunucu cihazlar, sonra sil.")
             govde = b'{"ok": true}'
             self.send_response(200)
             self.send_header("Set-Cookie", f"{CEREZ}={gizli}; Path=/; Max-Age={CEREZ_OMRU}; Secure; HttpOnly; SameSite=Lax")
@@ -266,6 +329,113 @@ def _cihaz_izle(aralik=2):
             with ui._lock:
                 for q in list(ui._clients):
                     ui._drop(q)
+
+
+# --- telefon: bildirimler ve aramalar --------------------------------------------------------------------------------
+_bildirimler = threading.Condition()
+
+
+def bildir(baslik, metin):
+    """Açık sayfaya hemen, telefona bildirim olarak. Telefon o an bağlı değilse bağlanınca gider (diskte bekler)."""
+    ui.emit({"type": "notice", "text": f"{baslik}: {metin}"})
+    with _bildirimler:
+        _yaz("bildirimler.json", (_oku("bildirimler.json", []) + [[time.time(), str(baslik).replace("|", " ")[:80],
+                                                                  str(metin)[:500]]])[-50:])
+        _bildirimler.notify_all()
+
+
+def _bildirim_dongusu():
+    while True:
+        with _bildirimler:
+            bekleyen = [b for b in _oku("bildirimler.json", []) if time.time() - b[0] < 86400]
+            if not bekleyen or not ui.phone_online():
+                _bildirimler.wait(5)
+                continue
+        zaman, baslik, metin = bekleyen[0]
+        gecikti = f" ({time.strftime('%H:%M', time.localtime(zaman))})" if time.time() - zaman > 120 else ""
+        if ui.phone_call("notify", f"{baslik}{gecikti}|{metin}") is None:
+            time.sleep(5)
+            continue
+        with _bildirimler:
+            _yaz("bildirimler.json", [b for b in _oku("bildirimler.json", []) if b != bekleyen[0]])
+
+
+def _sahip_ogren(ad):
+    """Arayanlara söylenecek ad ("... asistanı FRIDAY"): telefon bunu bilgisayardaki FRIDAY'den biliyor, yoklamada yollar."""
+    ad = " ".join("".join(c if c.isprintable() else " " for c in str(ad)).split())[:60]
+    if ad and ad != _oku("sahip.json", ""):
+        _yaz("sahip.json", ad)
+
+
+def telefon_yap(action, arg=""):
+    """bridge.phone_do'nun sunucu hâli: sesli arama yok (o, bilgisayardaki WhatsApp'tan yapılır)."""
+    a = str(action).strip().lower()
+    if a in ("call", "call_setup", "call_pc_status"):
+        return "Sesli arama yapılamadı: aramalar bilgisayardaki FRIDAY'den yapılır, bilgisayar açık olmalı."
+    if not ui.phone_online():
+        return F.bridge.OFFLINE
+    return _telefon_asil(a, arg)
+
+
+def arama_olayi(istek):
+    """Telefonun reddettiği / cevapsız kalan arama ve arayanın SMS cevabı. SMS'i her zaman telefon atar, burası yalnız
+    metni yazar; sesli görüşme olayları (bilgisayarın işi) burada kapalıdır."""
+    if not isinstance(istek, dict) or istek.get("event") not in ("rejected", "missed", "sms"):
+        return {"ok": False, "error": YOK, "say": "", "end": True}
+    return _arama_asil(istek)
+
+
+# --- araç işçisi (sunucu_arac.py) --------------------------------------------------------------------------------------
+def arac_cagir(ad, arg, iptal=True):
+    """Aracı işçide çalıştırır. Onay soruları bu iş parçacığında sorulur: ana FRIDAY'in kuralları (riskli komut,
+    internetten okunan içerik, "bir daha sorma" listesi) ve telefondaki onay kartı aynen geçerlidir."""
+    b = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    with b:
+        try:
+            b.settimeout(10)
+            b.connect(os.environ["FRIDAY_ARAC_SOKET"])
+            b.sendall(json.dumps({"ad": ad, "arg": arg}, ensure_ascii=False).encode() + b"\n")
+            b.settimeout(0.3)
+            tampon = b""
+            while True:
+                if iptal and F.CANCEL.is_set():  # Durdur: bağlantı kapanınca işçi komutu öldürür
+                    raise F.turn.Stopped("")
+                try:
+                    parca = b.recv(65536)
+                except TimeoutError:
+                    continue
+                if not parca:
+                    return "Araç hatası: araç bölümü yarıda kapandı (bellek sınırı aşılmış olabilir)."
+                tampon += parca
+                if len(tampon) > 4 * 1024 * 1024:
+                    return "Araç hatası: çıktı çok uzun."
+                while b"\n" in tampon:
+                    satir, tampon = tampon.split(b"\n", 1)
+                    m = json.loads(satir)
+                    if "sonuc" in m:
+                        return str(m["sonuc"])
+                    if "canli" in m and iptal and F.LIVE_OUT:
+                        F.LIVE_OUT(str(m["canli"]))
+                    if "onay" in m:
+                        tur, metin, her_zaman = m["onay"]
+                        evet = (F.confirm_always if her_zaman else F.confirm)(str(tur), str(metin))
+                        b.sendall(json.dumps({"cevap": bool(evet)}).encode() + b"\n")
+        except (OSError, ValueError) as e:
+            return f"Araç hatası: araç bölümüne ulaşılamadı ({type(e).__name__})."
+
+
+def run_background(command, title=""):
+    if not F.confirm("arka plan komutu", command):
+        return "Kullanıcı reddetti."
+    no = len(F.BG_TASKS) + 1
+    F.BG_TASKS[no] = {"title": title or command[:60], "status": "çalışıyor", "result": ""}
+    threading.Thread(target=lambda: F._bg_finish(no, arac_cagir("run_background", {"command": command}, iptal=False)),
+                     daemon=True).start()
+    return f"Arka planda başlatıldı (iş #{no}). Bitince haber vereceğim; bu sırada konuşmaya devam edebiliriz."
+
+
+def _isci_araci(ad):
+    return lambda **arg: arac_cagir(ad, arg)
 
 
 # --- internet: sunucunun iç ağına ve bulut bilgi adresine (169.254.169.254) istek gitmesin --------------------------
@@ -337,11 +507,38 @@ def yukle():
     hud.LAYOUT_FILE, hud.CONFIG_FILE, persona.FILE = VERI / "hud_layout.json", VERI / "hud.json", VERI / "kisilik.md"
 
     # araçlar: izin listesi (yeni bir araç eklenince burada kendiliğinden açılmaz)
-    F.TOOLS["my_capabilities"] = lambda topic="": YETENEKLER
-    for ad in set(F.TOOLS) - ARACLAR:
+    import calls
+    import gmail
+    import spotify
+    import wacall
+    global _telefon_asil, _arama_asil
+    gmail.CREDS_FILE, gmail.TOKEN_FILE = VERI / "credentials.json", VERI / "google_token.json"
+    spotify.TOKEN_FILE, wacall.SETTINGS = VERI / "spotify_token.json", VERI / "wacall.json"
+    acik = set(ARACLAR)
+    acik |= GOOGLE if gmail.TOKEN_FILE.exists() and gmail.CREDS_FILE.exists() else set()
+    acik |= SPOTIFY if spotify.TOKEN_FILE.exists() else set()
+    isci = bool(os.environ.get("FRIDAY_ARAC_SOKET"))
+    if isci:
+        from sunucu_arac import ISCI
+        acik |= ISCI
+        F.TOOLS.update({ad: _isci_araci(ad) for ad in ISCI}, run_background=run_background)
+    F.TOOLS["my_capabilities"] = lambda topic="": yetenekler(acik)
+    _telefon_asil, F.bridge.phone_do, F.TOOLS["phone_do"] = F.bridge.phone_do, telefon_yap, telefon_yap
+    for ad in set(F.TOOLS) - acik:
         del F.TOOLS[ad]
-    F.ALL_TOOL_SPECS[:] = [s for s in F.ALL_TOOL_SPECS if s["function"]["name"] in ARACLAR]
+    F.ALL_TOOL_SPECS[:] = [json.loads(json.dumps(s).replace(json.dumps(F.bridge.CALL_HINT)[1:-1], CEVAPLA))
+                           for s in F.ALL_TOOL_SPECS if s["function"]["name"] in acik]
+    for s in F.ALL_TOOL_SPECS:
+        s["function"]["description"] = KOMUT_TANIMI.get(s["function"]["name"], s["function"]["description"])
     F.TOOL_SPECS[:] = F.ALL_TOOL_SPECS
+
+    # telefon: arayanın adı ve SMS metni telefondan / bilgisayardan gelir; "aramaları cevapla" anahtarının sahibi telefondur
+    calls._prefs = lambda: {"owner_name": _oku("sahip.json", "")}
+    calls.NOTIFY, F.announce = bildir, lambda metin: bildir("FRIDAY", metin)
+    _arama_asil, calls.handle = calls.handle, arama_olayi
+    wacall.busy_text = lambda: ""
+    ui._phone_profile, ui._phone_answer_in, ui._phone_answer_out = dict, lambda q: None, lambda ack: {}
+    ui.CALL_BODY = ui.MAX_BODY
     F.skills = None  # beceriler PC araçlarını anlatıyor
     F.CTX = 65536
     F.http_get = http_get
@@ -364,10 +561,12 @@ def yukle():
     def build_system(voice_mode=False, user_text=""):
         with F.DB_LOCK:
             satirlar = F.DB.execute("SELECT text FROM facts").fetchall()
-        return SISTEM.replace("{facts}", "\n".join(f"- {t}" for (t,) in satirlar) or "(henüz yok)") + persona.block()
+        return SISTEM.replace("{araclar}", ARAC_VAR.replace("{alan}", ALAN) if isci else ARAC_YOK).replace("{facts}", "\n".join(f"- {t}" for (t,) in satirlar) or "(henüz yok)") + persona.block()
     F.build_system = build_system
 
     def quick_command(user):
+        if (cevap := F.bridge.call_intent(user)):  # "aramaları sen cevapla": modele bırakılmaz
+            return cevap
         n = F.datetime.now()
         if F.TIME_Q.search(user):
             return f"Efendim, saat {n:%H:%M}."
@@ -380,6 +579,10 @@ def yukle():
 
 
 def ui_islem(ad, args=None):
+    if ad == "cihazlar":
+        return {"ok": True, "data": {"items": [{k: c[k] for k in ("no", "ad", "eklendi")} for c in _oku("cihazlar.json", [])]}}
+    if ad == "cihaz_sil":
+        return {"ok": cihaz_sil(str((args or {}).get("no") or "")) > 0}
     if ad not in ISLEMLER:
         return {"ok": False, "error": YOK, "status": 404}
     return F.ui_action(ad, args)
@@ -402,6 +605,8 @@ def baslat(ports=None):
                        action=ui_islem)
     threading.Thread(target=s.ui_loop, name="friday-ui-turns", daemon=True).start()
     threading.Thread(target=_cihaz_izle, name="friday-cihaz", daemon=True).start()
+    threading.Thread(target=_bildirim_dongusu, name="friday-bildirim", daemon=True).start()
+    F.reminders.start(lambda metin: bildir("FRIDAY hatırlatıyor", metin))
     ui.emit({"type": "state", "state": "idle"})
     return s
 
@@ -424,6 +629,8 @@ def kontrol():
             bak(True, f"FRIDAY çalışıyor (127.0.0.1:{ui.PORTS[0]})")
     except OSError:
         bak(False, "FRIDAY çalışmıyor")
+    sonuc = arac_cagir("snapshot_list", {}, iptal=False) if os.environ.get("FRIDAY_ARAC_SOKET") else "Araç hatası: kurulu değil"
+    bak(not sonuc.startswith("Araç hatası: araç bölümü"), "Araç bölümü çalışıyor")
     bak(_oku("cihazlar.json", []), "Girişli cihaz var")
     return all(ok for ok, _ in satir), satir
 
@@ -437,6 +644,10 @@ def main(argv):
     elif komut == "kod":
         k = kod_uret()
         print(f"Giriş kodu: {k[:4]} {k[4:]}  (10 dakika geçerli, bir cihaz için)")
+    elif komut == "esle":
+        yukle()
+        ui._token = ui._session_token()
+        print(f"{ui.remote_url()}#kod={kod_uret()}" if ui.remote_hosts() else "FRIDAY_REMOTE_HOSTS boş.")
     elif komut == "baglanti":
         yukle()
         ui._token = ui._session_token()

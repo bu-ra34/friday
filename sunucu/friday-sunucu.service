@@ -1,7 +1,7 @@
 [Unit]
 Description=FRIDAY (sunucu modu)
-Wants=network-online.target
-After=network-online.target tailscaled.service
+Wants=network-online.target friday-arac.service
+After=network-online.target tailscaled.service friday-arac.service
 StartLimitIntervalSec=0
 
 [Service]

@@ -31,9 +31,14 @@ giris)
   echo "Kaydedildi. Ekranda anahtar kaldıysa: clear"
   ;;
 ac)
-  tailscale serve reset
-  tailscale funnel --bg --https=443 http://127.0.0.1:8770
-  echo "Açık. Adres: friday-sunucu baglanti    Yeni cihaz kodu: friday-sunucu kod"
+  # internete açmadan önce kapı denenir: anahtarsız hiçbir istek cevap almamalı
+  H=$(sed -n 's/^FRIDAY_REMOTE_HOSTS=//p' $AYAR/ayar.env)
+  for y in / /api/events /api/phone/poll "/?t=deneme"; do
+    k=$(curl -s -m 10 -o /dev/null -w '%{http_code}' -H "Host: $H" "http://127.0.0.1:8770$y" || true)
+    [ "$k" = 404 ] || { echo "Giriş kapısı beklenen cevabı vermedi ($y: $k). İnternete açmadım."; exit 1; }
+  done
+  tailscale funnel --bg --https=443 http://127.0.0.1:8770 || { echo "İnternete açılamadı, erişim eskisi gibi kaldı."; exit 1; }
+  echo "Açık. Telefondaki FRIDAY uygulamasını bağlamak için: friday-sunucu esle"
   ;;
 kapat)
   tailscale funnel reset
@@ -61,10 +66,24 @@ kur)
   fi
 
   id friday >/dev/null 2>&1 || useradd --system --home-dir $VERI --shell /usr/sbin/nologin friday
+  # araçların kullanıcısı ve boyu sabit diski: komutlar burada çalışır, Claude girişine ve hafızaya ulaşamaz
+  IS=/var/lib/fridayis
+  id fridayis >/dev/null 2>&1 || useradd --system --home-dir $IS --shell /usr/sbin/nologin fridayis
+  install -m 0644 sunucu/var-lib-fridayis.mount sunucu/friday-arac.service /etc/systemd/system/
+  if [ ! -f /var/lib/friday-alan.img ]; then
+    (umask 077; fallocate -l ${FRIDAY_ALAN_GB:-4}G /var/lib/friday-alan.img)
+    mkfs.ext4 -q -m 0 -E lazy_itable_init=0,lazy_journal_init=0 /var/lib/friday-alan.img
+  fi
+  mkdir -p $IS; systemctl daemon-reload; systemctl enable -q --now var-lib-fridayis.mount
+  install -d -m 0711 -o fridayis -g fridayis $IS; install -d -m 0700 -o fridayis -g fridayis $IS/alan
   install -d -m 0700 -o friday -g friday $VERI
   install -d -m 0700 $AYAR
-  printf 'HOME=%s\nPATH=/usr/bin:/bin\nTZ=Europe/Istanbul\nFRIDAY_SUNUCU_VERI=%s\nFRIDAY_REMOTE_HOSTS=%s\nDISABLE_AUTOUPDATER=1\n' \
-    $VERI $VERI "$AD" > $AYAR/ayar.env
+  printf 'HOME=%s\nPATH=/usr/bin:/bin\nTZ=Europe/Istanbul\nFRIDAY_SUNUCU_VERI=%s\nFRIDAY_REMOTE_HOSTS=%s\nDISABLE_AUTOUPDATER=1\nFRIDAY_ARAC_SOKET=%s\n' \
+    $VERI $VERI "$AD" $IS/soket/arac.sock > $AYAR/ayar.env
+  printf 'HOME=%s/alan\nPATH=/usr/local/bin:/usr/bin:/bin\nTZ=Europe/Istanbul\nLANG=C.UTF-8\nFRIDAY_ANA_UID=%s\n' $IS "$(id -u friday)" > $AYAR/arac.env
+  mkdir -p /etc/systemd/system/friday-arac.service.d
+  { echo '[Service]'; ip -o addr show scope global | awk '{sub("/.*","",$4); print "IPAddressDeny=" $4}' | sort -u; } \
+    > /etc/systemd/system/friday-arac.service.d/adres.conf
 
   # kod root'a ait ve salt okunur: FRIDAY kendi kodunu değiştiremez
   yeni=$(mktemp -d /opt/friday-yeni.XXXX)
@@ -75,7 +94,7 @@ kur)
 
   cat > /usr/local/bin/friday-sunucu <<'S'
 #!/bin/bash
-# FRIDAY sunucu komutları: friday-sunucu baglanti | kod | cihazlar | sil <no|hepsi> | kontrol
+# FRIDAY sunucu komutları: friday-sunucu esle | baglanti | kod | cihazlar | sil <no|hepsi> | kontrol
 [ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
 set -a; . /etc/friday/ayar.env; [ -f /etc/friday/claude.env ] && . /etc/friday/claude.env; set +a
 kisit=(); [ -f /etc/systemd/system/friday.slice ] && kisit=(systemd-run --scope -q --slice=friday.slice)

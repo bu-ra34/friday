@@ -41,7 +41,7 @@ kontrol_once() {
     command -v tailscale >/dev/null && { echo "Tailscale zaten kurulu; ayarını bozmamak için durdum."; exit 1; }
     ss -Hltn 'sport = :8770' | grep -q . && { echo "8770 kapısını başka bir program kullanıyor."; exit 1; }
     [ "$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo)" -ge 1500 ] || { echo "Boş bellek 1,5 GB'ın altında: siteyi riske atmamak için kurmuyorum."; exit 1; }
-    [ "$(df --output=avail -BG / | tail -1 | tr -dc 0-9)" -ge 6 ] || { echo "Diskte 6 GB'tan az yer var, kurmuyorum."; exit 1; }
+    [ "$(df --output=avail -BG / | tail -1 | tr -dc 0-9)" -ge 12 ] || { echo "Diskte 12 GB'tan az yer var, kurmuyorum."; exit 1; }
   fi
   for p in python3 curl gpg ss; do command -v $p >/dev/null || { echo "$p bulunamadı. Siteye dokunmamak için kendim kurmuyorum."; exit 1; }; done
 }
@@ -67,7 +67,8 @@ kur)
   # sunucudaki öbür programların klasörleri FRIDAY'e görünmez
   gizli="-/srv -/var/www -/var/backups -/var/lib/docker -/run/docker.sock -/run/containerd -/etc/letsencrypt -/etc/nginx"
   for d in /opt/*/; do case "$d" in /opt/friday*|/opt/claude*) ;; *) gizli+=" -${d%/}";; esac; done
-  mkdir -p $B/friday-sunucu.service.d $B/tailscaled.service.d
+  mkdir -p $B/friday-sunucu.service.d $B/friday-arac.service.d $B/tailscaled.service.d
+  printf '[Service]\nSlice=friday.slice\nOOMScoreAdjust=1000\nIOSchedulingClass=idle\n' > $B/friday-arac.service.d/paylasimli.conf
   cat > $B/friday-sunucu.service.d/paylasimli.conf <<S
 [Unit]
 BindsTo=friday-bekci.service
@@ -77,8 +78,8 @@ Slice=friday.slice
 MemoryHigh=700M
 MemoryMax=800M
 MemorySwapMax=0
-# sunucuda bellek biterse çekirdek önce FRIDAY'i kapatır
-OOMScoreAdjust=1000
+# sunucuda bellek biterse çekirdek önce araçları, sonra FRIDAY'i kapatır
+OOMScoreAdjust=950
 OOMPolicy=continue
 IOSchedulingClass=idle
 TimeoutStopSec=5
@@ -144,7 +145,7 @@ def f():
   bekci kiyasla bos yuklu
   ;;
 kaldir)
-  systemctl disable -q --now friday-bekci friday-sunucu 2>/dev/null || true
+  systemctl disable -q --now friday-bekci friday-sunucu friday-arac 2>/dev/null || true
   [ -f $VERI/tailscale-bizim ] && command -v tailscale >/dev/null && { timeout 20 tailscale logout || true; }
   paket=()
   for p in tailscale claude; do [ -f $VERI/$p-bizim ] && command -v $p >/dev/null && paket+=($([ $p = claude ] && echo claude-code || echo $p)); done
@@ -153,13 +154,15 @@ kaldir)
     for p in "${paket[@]}"; do rm -f /etc/apt/sources.list.d/$p.list /etc/apt/keyrings/$p.gpg /var/lib/apt/lists/*${p%-code}*; done
   fi
   if [ "${2:-}" != --hepsi ] && [ -d /var/lib/friday ]; then
-    y=/root/friday-hafiza-$(date +%Y%m%d-%H%M%S).tar.gz; (umask 077; tar -C /var/lib -czf "$y" friday); echo "FRIDAY'in hafızası: $y"
+    y=/root/friday-hafiza-$(date +%Y%m%d-%H%M%S).tar.gz; (umask 077; tar -C /var/lib -czf "$y" --exclude=fridayis/soket friday $([ -d /var/lib/fridayis/alan ] && echo fridayis)); echo "FRIDAY'in hafızası ve dosyaları: $y"
   fi
-  rm -rf $B/friday-sunucu.service $B/friday-sunucu.service.d $B/friday-bekci.service $B/friday.slice $B/tailscaled.service.d/paylasimli.conf
+  systemctl disable -q --now var-lib-fridayis.mount 2>/dev/null || true
+  rm -rf $B/friday-sunucu.service $B/friday-sunucu.service.d $B/friday-arac.service $B/friday-arac.service.d $B/var-lib-fridayis.mount $B/friday-bekci.service $B/friday.slice $B/tailscaled.service.d/paylasimli.conf
   rmdir $B/tailscaled.service.d 2>/dev/null || true
-  rm -rf /opt/friday /opt/friday.onceki /opt/friday-bekci /etc/friday /var/lib/friday /var/lib/friday-bekci /usr/local/bin/friday-sunucu /usr/local/bin/friday-bekci
+  rm -rf /opt/friday /opt/friday.onceki /opt/friday-bekci /etc/friday /var/lib/friday /var/lib/friday-alan.img /var/lib/friday-bekci /usr/local/bin/friday-sunucu /usr/local/bin/friday-bekci
   [ ${#paket[@]} -gt 0 ] && [[ " ${paket[*]} " == *" tailscale "* ]] && rm -rf /var/lib/tailscale /var/cache/tailscale
-  id friday >/dev/null 2>&1 && userdel friday
+  rmdir /var/lib/fridayis 2>/dev/null || true
+  for u in friday fridayis; do id $u >/dev/null 2>&1 && userdel $u; done
   systemctl daemon-reload; systemctl stop friday.slice 2>/dev/null || true; systemctl reset-failed 2>/dev/null || true
   echo "FRIDAY, bekçi, sınırlar ve bizim kurduğumuz paketler kaldırıldı. Siteye dokunulmadı."
   ;;
