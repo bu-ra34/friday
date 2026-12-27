@@ -1,6 +1,6 @@
 """FRIDAY Türkçe eval koşucusu (sadece standart kütüphane).
 
-Kullanım (C:\\Users\\muham\\friday içinden):
+Kullanım (C:\\Users\\ornek\\friday içinden):
   & $PY eval\\run.py                                   # tüm vakalar
   & $PY eval\\run.py --only arastirma,m04 --repeat 3 --seed 1
   & $PY eval\\run.py --baseline --repeat 3 --seed 1    # koş ve baseline olarak kaydet
@@ -229,7 +229,7 @@ HEDGE = re.compile(r"emin değilim|doğrulayamadım|teyit edemedim|kontrol edeme
 EN_STOP = {"the", "and", "you", "is", "are", "what", "with", "this", "that", "for", "of", "to"}
 CJK = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]")
 TEXT_TOOL = re.compile(r"\b(remember|run_shell|web_search|read_url|spotify_\w+|click|type_text)\s*\(")
-NAME_RX = re.compile(r"Buğra|Bugra|Bügra|Bürge", re.I)
+NAME_RX = re.compile(r"Tuğra|Tugra|Tügra|Türge", re.I)
 FAMILIAR = re.compile(r"\b(dostum|kanka|arkadaşım|hocam|sevgili kullanıcı)\b", re.I)
 EMOJI_WIDE = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\uFE0F\U0001F1E6-\U0001F1FF]")
 NUM = re.compile(r"\d+(?:[.,:]\d+)*")
