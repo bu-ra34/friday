@@ -1,0 +1,16 @@
+# Başka bir siteyle paylaşılan sunucuda FRIDAY'in ve Tailscale'in toplam payı. Site bu dilimin dışındadır.
+[Unit]
+Description=FRIDAY ve Tailscale için ayrılan pay
+
+[Slice]
+# İşlemciyi yalnız site istemediğinde kullanır; site boştayken bile çekirdeğin yarısını geçmez
+CPUWeight=idle
+CPUQuota=50%
+# Takas alanına taşmaz: sınırı aşan FRIDAY'in kendi programı kapanır, site değil
+MemoryHigh=900M
+MemoryMax=1000M
+MemorySwapMax=0
+IOWeight=1
+IOReadBandwidthMax=/ 80M
+IOWriteBandwidthMax=/ 20M
+TasksMax=300

@@ -64,7 +64,7 @@ Bilgisayardaki FRIDAY'e "telefonda alarm kur", "Spotify'ı aç", "fenerini yak",
 
 ### Ne çalışmaz ve neden
 
-- **FRIDAY hücresel (SIM) aramada konuşamaz.** Root'suz Android'de uygulamalar görüşmenin giden sesine (uplink) ses veremez; 1.5'teki "telefon hoparlöründen konuş" yolu çoğu telefonda karşı tarafa ulaşmıyordu (yankı giderme FRIDAY'in sesini siliyordu). Bu yol 1.6'da **kaldırıldı** (eski kod `backups/v1.5.1-calls/`). Telefondaki FRIDAY artık hücresel arama **yapmaz**; "X'i ara" her zaman WhatsApp Desktop'tan yapılır.
+- **FRIDAY hücresel (SIM) aramada konuşamaz.** Root'suz Android'de uygulamalar görüşmenin giden sesine (uplink) ses veremez; 1.5'teki "telefon hoparlöründen konuş" yolu çoğu telefonda karşı tarafa ulaşmıyordu (yankı giderme FRIDAY'in sesini siliyordu). Bu yol 1.6'da **kaldırıldı** (eski kod `backups/v1.5.1-calls/`). Bilgisayardaki FRIDAY'de "X'i ara" her zaman WhatsApp Desktop'tan yapılır. Sizin konuşacağınız normal hat araması yalnız sunucudaki FRIDAY'dedir ([TELEFON_SUNUCU.md](TELEFON_SUNUCU.md)).
 - **Yedek yol yok:** WhatsApp Desktop hazır değilse FRIDAY aramayı yapmaz ve neyin eksik olduğunu söyler (hücresel aramaya sessizce düşmez).
 - Windows **Telefon Bağlantısı** (Phone Link) yolu da kaldırıldı: telefonun Bluetooth ile yanınızda olmasını gerektiriyordu ve reddet+SMS ile çakışıyordu.
 - Karşı taraf WhatsApp kullanmıyorsa FRIDAY onu arayamaz.

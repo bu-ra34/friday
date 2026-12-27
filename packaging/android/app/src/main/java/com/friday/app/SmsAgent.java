@@ -3,26 +3,19 @@ package com.friday.app;
 import android.Manifest;
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.net.Uri;
 import android.os.Build;
 import android.telephony.SmsManager;
 
 import org.json.JSONObject;
 
-import java.io.ByteArrayOutputStream;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 
 /**
  * Mesgulken reddedilen hucresel aramadan sonra arayana SMS ve kisa bir SMS yazismasi (surum 1.6).
  * Kurallar (calls.py ile ayni): yalniz Turkiye cep numarasi (5xx...; kisa kod / sabit hat / gizli / harfli gonderen:
  * asla), ayni numaraya en cok 30 dakikada bir otomatik SMS; yazisma penceresi 1 saat ve en cok 5 cevap.
- * Cevaplari PC'deki FRIDAY uretir (POST /api/phone/call, event=sms; ayni guvenlik kurallari). PC'ye ulasilamazsa
- * ilk SMS yine gider (metin PC'den onceden alinmistir), cevap verilmez; sahip SMS'leri telefonunda gorur.
+ * Cevaplari FRIDAY uretir (POST /api/phone/call, event=sms; ayni guvenlik kurallari): bilgisayardaki, kapaliysa
+ * sunucudaki. Ikisine de ulasilamazsa ilk SMS yine gider (metin PC'den onceden alinmistir), cevap verilmez; sahip SMS'leri telefonunda gorur.
  */
 final class SmsAgent {
     static final String K_SMS_TEXT = "sms_text", K_OWNER = "owner", K_MISSED_TEXT = "missed_text";
@@ -149,35 +142,18 @@ final class SmsAgent {
         }
     }
 
-    // ------------------------------------------------------------------ PC
+    // ------------------------------------------------------------------ FRIDAY'e bildir
 
+    /** Olayi once bilgisayardaki FRIDAY'e, ona ulasilamazsa sunucudakine yollar. SMS'i her durumda yalniz telefon atar ve
+     *  tek cevabi kullanir: ikisi ayni kisiye ayri ayri yazamaz. */
     static JSONObject post(Context ctx, JSONObject body, int readMs) throws Exception {
-        String paired = MainActivity.pairedUrl(ctx);
-        String base = MainActivity.hostOf(paired);
-        String token = Uri.parse(paired).getQueryParameter("t");
-        if (base.isEmpty() || token == null || token.isEmpty()) throw new java.io.IOException("eşleşme yok");
-        HttpURLConnection c = (HttpURLConnection) new URL(base + "/api/phone/call").openConnection();
-        try {
-            byte[] b = body.toString().getBytes(StandardCharsets.UTF_8);
-            c.setRequestMethod("POST");
-            c.setConnectTimeout(5000);
-            c.setReadTimeout(readMs);
-            c.setUseCaches(false);
-            c.setDoOutput(true);
-            c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-            c.setRequestProperty("X-Friday-Token", token);
-            c.setRequestProperty("Origin", base);
-            c.setFixedLengthStreamingMode(b.length);
-            try (OutputStream o = c.getOutputStream()) { o.write(b); }
-            if (c.getResponseCode() != 200) throw new java.io.IOException("HTTP " + c.getResponseCode());
-            try (InputStream in = c.getInputStream()) {
-                ByteArrayOutputStream out = new ByteArrayOutputStream();
-                byte[] buf = new byte[4096];
-                for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
-                return new JSONObject(out.toString("UTF-8"));
-            }
-        } finally {
-            c.disconnect();
-        }
+        String paired = MainActivity.pairedUrl(ctx), base = MainActivity.hostOf(paired), token = Sunucu.tokenOf(paired);
+        Exception why = new java.io.IOException("eşleşme yok");
+        if (!base.isEmpty() && !token.isEmpty() && LinkService.netKind(ctx, paired).equals("pc_off"))  // Tailscale kapaliysa bosuna bekleme
+            try { return new JSONObject(Sunucu.http("POST", base + "/api/phone/call", body.toString(), token, null, 5000, readMs, null)); }
+            catch (Exception e) { why = e; }
+        if (!Sunucu.paired(ctx)) throw why;
+        return new JSONObject(Sunucu.http("POST", Sunucu.base(ctx) + "/api/phone/call", body.toString(), Sunucu.token(ctx),
+            Sunucu.cookie(ctx), 8000, readMs, null));
     }
 }

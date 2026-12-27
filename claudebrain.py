@@ -46,6 +46,7 @@ ROUTES = ("friday", "claude")
 ARGS = ("-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--safe-mode",
         "--tools", "", "--disallowedTools", "*", "--strict-mcp-config", "--disable-slash-commands", "--no-chrome",
         "--no-session-persistence", "--permission-mode", "dontAsk")
+MODEL = None         # sunucu modu sabitler (sunucu.py); None: Claude Code'un kendi seçimi (PC'deki hâl)
 CONTEXT = 60_000     # belirteç (yaklaşık): Claude turunda eski araç çıktıları yerel modelin küçük bağlamına göre kırpılmaz
 # ekrandaki cevap özeni -> Claude Code'un --effort seviyesi
 EFFORT = {"low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh", "ultra": "max"}
@@ -73,6 +74,7 @@ MSG = {
     "timeout": "Claude uzun süre cevap vermedi, isteği kestim. Tekrar deneyebilirsiniz." + SWITCH,
     "tools": "Claude Code kendi araçlarıyla açıldığı için isteği güvenlik nedeniyle kestim. FRIDAY'in bu bölümü "
              "kurulu Claude Code sürümüyle uyumlu değil.",
+    "model": "Claude Code istenen model ({istenen}) yerine {gelen} ile açıldı; isteği kestim.",
     "failed": "Claude cevap veremedi: {detail}",
 }
 
@@ -356,18 +358,27 @@ def explain(kind, text, resets_at=None):
 
 
 # --- istek --------------------------------------------------------------------------------------------------------
-def chat(messages, tools=None, on_text=None, on_think=None, cancelled=lambda: False, effort=None):
+def _check_model(name):
+    """MODEL sabitse başka bir modele sessizce geçilmesin ("claude-x-1[1m]" ve tarihli adlar aynı modeldir)."""
+    if MODEL and name and not str(name).startswith(MODEL):
+        raise ClaudeError("model", istenen=MODEL, gelen=name)
+
+
+def chat(messages, tools=None, on_text=None, on_think=None, cancelled=lambda: False, effort=None, session=None):
     """friday.chat_once'ın Claude karşılığı: {"role","content"[, "tool_calls"]}. on_text yalnız görünen metni alır.
-    cancelled() True olursa süreç kapatılır ve o ana kadarki metin döner (turn._respond Durdur'u kendisi işler)."""
+    cancelled() True olursa süreç kapatılır ve o ana kadarki metin döner (turn._respond Durdur'u kendisi işler).
+    session (yalnız sunucu modu): {"args": oturum bayrakları, "rows": gönderilecek yeni satırlar}. Konuşma o Claude Code
+    oturumunda sürer; cevabın kimliği session["uuid"], cevaplayan model session["model"] olarak yazılır."""
     if not enabled():
         raise ClaudeError("off")
     exe = check()
     WORK.mkdir(parents=True, exist_ok=True)
     sysfile, errfile = WORK / "sistem.txt", WORK / "hata.log"
     sysfile.write_text(system_text(messages, tools), encoding="utf-8")
-    data = prompt_text(messages).encode("utf-8")
+    data = prompt_text(session["rows"] if session else messages).encode("utf-8")
+    args = [a for a in ARGS if a != "--no-session-persistence"] + list(session["args"]) if session else ARGS
     with open(errfile, "wb") as err:
-        p = _popen([exe, *ARGS, *(("--effort", EFFORT[effort]) if effort in EFFORT else ()),
+        p = _popen([exe, *args, *(("--model", MODEL) if MODEL else ()), *(("--effort", EFFORT[effort]) if effort in EFFORT else ()),
                     "--system-prompt-file", str(sysfile)], stdin=subprocess.PIPE, stderr=err)
     lines = queue.Queue()
 
@@ -415,14 +426,23 @@ def chat(messages, tools=None, on_text=None, on_think=None, cancelled=lambda: Fa
             if t == "system" and ev.get("subtype") == "init":
                 if set(ev.get("tools") or ()) - HARMLESS_TOOLS or ev.get("mcp_servers"):
                     raise ClaudeError("tools")
+                _check_model(ev.get("model"))
             elif t == "stream_event" and not ev.get("parent_tool_use_id"):
-                delta = (ev.get("event") or {}).get("delta") or {}
+                event = ev.get("event") or {}
+                if event.get("type") == "message_start":
+                    model = (event.get("message") or {}).get("model")
+                    _check_model(model)
+                    if session:
+                        session["model"] = model
+                delta = event.get("delta") or {}
                 if delta.get("type") == "text_delta" and delta.get("text"):
                     filt.feed(delta["text"])
                 elif delta.get("type") == "thinking_delta" and delta.get("thinking") and on_think:
                     on_think(delta["thinking"])
             elif t == "assistant":
                 kind = ev.get("error") or kind
+                if session and not ev.get("error"):
+                    session["uuid"] = ev.get("uuid")
             elif t == "rate_limit_event":
                 info = ev.get("rate_limit_info") or {}
                 resets_at = info.get("resetsAt") or resets_at

@@ -95,6 +95,11 @@ final class PhoneActions {
             catch (Throwable t) { return "NONE|" + t.getClass().getSimpleName(); }
         }
         if (a.equals("busy")) return CallAgent.busyCommand(act, s);
+        if (a.equals("dial")) {  // 1.7: normal hattan arama, sahip kendisi konusur; arka plan is parcaciginda
+            if (Looper.myLooper() == Looper.getMainLooper()) return "Bu telefon komutu ana iş parçacığında çalıştırılamaz.";
+            try { return CallAgent.dialCommand(this, act, s); }
+            catch (Throwable t) { return "Aranamadı: " + t.getClass().getSimpleName() + "."; }
+        }
         if (a.equals("whatsapp") || SCREEN_ACTIONS.contains(a)) {
             if (Looper.myLooper() == Looper.getMainLooper()) return "Bu telefon komutu ana iş parçacığında çalıştırılamaz.";
             try { return a.equals("whatsapp") ? whatsapp(s) : screenAction(a, s); }
@@ -134,7 +139,7 @@ final class PhoneActions {
                 return "Bilinmeyen telefon komutu: '" + a + "'. Desteklenenler: open_app, open_url, whatsapp, instagram, "
                     + "screen, tap, type, back, home, recents, scroll, wait, alarm, timer, "
                     + "flashlight, volume, battery, notify, clipboard, get_clipboard, vibrate, ring, tts, brightness, "
-                    + "wifi, status, call, contact, busy.";
+                    + "wifi, status, call, dial, contact, busy.";
         }
     }
 

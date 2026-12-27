@@ -1,0 +1,11 @@
+[Unit]
+Description=FRIDAY araç alanı (boyu sabit disk dosyası)
+
+[Mount]
+What=/var/lib/friday-alan.img
+Where=/var/lib/fridayis
+Type=ext4
+Options=loop,nosuid,nodev,noatime
+
+[Install]
+WantedBy=multi-user.target

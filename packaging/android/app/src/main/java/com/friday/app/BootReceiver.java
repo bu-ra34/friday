@@ -11,6 +11,7 @@ public class BootReceiver extends BroadcastReceiver {
         String a = i == null ? null : i.getAction();
         if (Intent.ACTION_BOOT_COMPLETED.equals(a) || Intent.ACTION_MY_PACKAGE_REPLACED.equals(a)) {
             LinkService.start(c);
+            Uyandirma.remind(c);
         }
     }
 }
