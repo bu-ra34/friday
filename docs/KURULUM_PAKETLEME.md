@@ -65,4 +65,5 @@ Yerel ağ (http) adresleri için cleartext açık bırakılmıştır; Tailscale 
 |---|---|---|
 | `FRIDAY_BARGE_IN` | `0` | `1`: FRIDAY konuşurken siz konuşursanız susar. Hoparlör yankısı yanlış tetikleyebileceğinden varsayılan kapalı; kulaklıkla güvenli. |
 | `FRIDAY_BARGE_FACTOR` / `FRIDAY_BARGE_MIN_RMS` / `FRIDAY_BARGE_HOLD` | `3.0` / `900` / `0.35` | Duyarlılık: taban sesin katı, alt RMS, gereken süre (sn). |
+| `FRIDAY_ADDRESS` | `1` | Adı geçince önce sözün ona mı söylendiğine bakar (`address.py`, modelsiz); ondan söz ediliyorsa ya da belirsizse susar. `0`: adını her duyduğunda uyanır. |
 | `FRIDAY_SPEAK_SUMMARY` | `1` | Uzun cevapta yalnızca ilk 1-2 cümle (en çok `FRIDAY_SPEAK_MAX`=200 karakter) seslendirilir, "Devamı ekranda." eklenir; tam metin ekranda kalır. `0` ile kapatılır. |
