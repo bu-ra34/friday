@@ -114,9 +114,9 @@ class Protocol(unittest.TestCase):
 
 class Merge(unittest.TestCase):
     def test_merge_dedupe_and_lww(self):
-        local = [{"id": 1, "text": "Kullanıcının adı Buğra.", "ts": "2026-01-01T10:00"},
+        local = [{"id": 1, "text": "Kullanıcının adı Tuğra.", "ts": "2026-01-01T10:00"},
                  {"id": 2, "text": "Kahveyi sütsüz içer", "ts": "2026-05-01T10:00"}]
-        incoming = [{"text": "kullanicinin adi bugra", "ts": "2025-01-01"},             # aynı, eski: atla
+        incoming = [{"text": "kullanicinin adi tugra", "ts": "2025-01-01"},             # aynı, eski: atla
                     {"text": "Kahveyi sütsüz içer.", "ts": "2026-06-01T10:00"},        # benzer, yeni: güncelle
                     {"text": "Futbolu sever", "ts": "2026-02-02"},                    # yeni
                     {"text": "Futbolu sever", "ts": "2026-02-02"},                    # tekrar
@@ -130,15 +130,15 @@ class Merge(unittest.TestCase):
         # eski tarihlisi sessizce atılıyordu
         local = [{"id": 1, "text": "Spotify çalışıyor", "ts": "2026-05-01"},
                  {"id": 2, "text": "Toplantı salı 14:00", "ts": "2026-05-01"},
-                 {"id": 3, "text": "Kardeşimin adı Çağrı, 15 yaşında", "ts": "2026-05-01"}]
+                 {"id": 3, "text": "Kardeşimin adı Çiğdem, 12 yaşında", "ts": "2026-05-01"}]
         incoming = [{"text": "Spotify çalışmıyor", "ts": "2026-06-01"},              # yeni tarihli: üzerine yazmaz
                     {"text": "Toplantı salı 15:00", "ts": "2026-04-01"},             # eski tarihli: atılmaz
-                    {"text": "Kardeşimin adı Çağrı, 16 yaşında", "ts": "2026-06-01"}]
+                    {"text": "Kardeşimin adı Çiğdem, 13 yaşında", "ts": "2026-06-01"}]
         ins, upd = proto.merge(local, incoming)
         self.assertEqual(upd, [])
         self.assertEqual([t for t, _ in ins], ["Spotify çalışmıyor", "Toplantı salı 15:00",
-                                               "Kardeşimin adı Çağrı, 16 yaşında"])
-        self.assertTrue(proto.same("Kullanıcının adı Buğra.", "kullanicinin adi bugra"))
+                                               "Kardeşimin adı Çiğdem, 13 yaşında"])
+        self.assertTrue(proto.same("Kullanıcının adı Tuğra.", "kullanicinin adi tugra"))
         self.assertFalse(proto.same("Spotify çalışıyor", "Spotify çalışmıyor"))
 
 
@@ -219,13 +219,13 @@ class PhoneSide(unittest.TestCase):
         self.assertEqual(bridge.ACTIONS["status"](""), "%80\nmusic sesi 8/15\nWi-Fi: Ev")
 
     def test_sync_merge(self):
-        core.add_fact("Kullanıcının adı Buğra", "2026-01-01T00:00")
-        n = bridge.apply_memory({"facts": [{"text": "kullanıcının adı buğra", "ts": "2025"},
+        core.add_fact("Kullanıcının adı Tuğra", "2026-01-01T00:00")
+        n = bridge.apply_memory({"facts": [{"text": "kullanıcının adı tuğra", "ts": "2025"},
                                            {"text": "İstanbul'da yaşar", "ts": "2026-03-03T00:00"}],
                                  "episodes": [{"text": "Dün tez üzerinde çalıştık.", "ts": "2026-03-02T20:00"}]})
         self.assertEqual(n, (2, 0))
         out = bridge.export_memory()
-        self.assertEqual({f["text"] for f in out["facts"]}, {"İstanbul'da yaşar", "Kullanıcının adı Buğra"})
+        self.assertEqual({f["text"] for f in out["facts"]}, {"İstanbul'da yaşar", "Kullanıcının adı Tuğra"})
         self.assertEqual(out["episodes"][0]["text"], "Dün tez üzerinde çalıştık.")
         self.assertEqual(bridge.apply_memory(out), (0, 0))  # tekrar: hiçbir şey eklenmez
 

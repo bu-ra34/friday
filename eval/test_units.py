@@ -1,7 +1,7 @@
 """FRIDAY eval birim testleri: LLM yok, ses G/Ç yok, gerçek memory.db'ye dokunmaz.
 
 & $PY -m unittest discover -s eval -p "test_*.py"
-'expected failure' olarak görünenler bilinen üretim açıklarıdır (RISKY, MEDIA_COMMANDS, Bürge).
+'expected failure' olarak görünenler bilinen üretim açıklarıdır (RISKY, MEDIA_COMMANDS, Türge).
 """
 import contextlib
 import copy
@@ -83,18 +83,18 @@ def stream(deltas, speaker=None):
 
 # (1) isim düzeltme
 class TestFixNames(unittest.TestCase):
-    def test_bugra_variants(self):
-        self.assertEqual(f.fix_names("Merhaba Bügra ve Bugra.", {"Buğra"}, 0.85), "Merhaba Buğra ve Buğra.")
+    def test_tugra_variants(self):
+        self.assertEqual(f.fix_names("Merhaba Tügra ve Tugra.", {"Tuğra"}, 0.85), "Merhaba Tuğra ve Tuğra.")
 
     @unittest.expectedFailure
     def test_burge_known_gap(self):  # oran 0.6 < 0.85
-        self.assertEqual(f.fix_names("Merhaba Bürge.", {"Buğra"}, 0.85), "Merhaba Buğra.")
+        self.assertEqual(f.fix_names("Merhaba Türge.", {"Tuğra"}, 0.85), "Merhaba Tuğra.")
 
     def test_sentence_start_skip(self):
-        self.assertEqual(f.fix_names("Bügra geldi.", {"Buğra"}, 0.85, skip_sentence_start=True), "Bügra geldi.")
+        self.assertEqual(f.fix_names("Tügra geldi.", {"Tuğra"}, 0.85, skip_sentence_start=True), "Tügra geldi.")
 
     def test_short_words(self):
-        self.assertEqual(f.fix_names("Merhaba Bug geldi", {"Buğra"}, 0.5), "Merhaba Bug geldi")
+        self.assertEqual(f.fix_names("Merhaba Tug geldi", {"Tuğra"}, 0.5), "Merhaba Tug geldi")
 
 
 # (2) clean_reply
@@ -148,9 +148,9 @@ class TestReplyStream(unittest.TestCase):
 # (4)-(6) metin araç çağrısı, to_openai, parse_args
 class TestParsing(unittest.TestCase):
     def test_text_tool_call(self):
-        msg = {"content": 'remember(fact="Adı Buğra")'}
+        msg = {"content": 'remember(fact="Adı Tuğra")'}
         f.extract_text_tool_calls(msg)
-        self.assertEqual(msg["tool_calls"], [{"function": {"name": "remember", "arguments": {"fact": "Adı Buğra"}}}])
+        self.assertEqual(msg["tool_calls"], [{"function": {"name": "remember", "arguments": {"fact": "Adı Tuğra"}}}])
         self.assertEqual(msg["content"], "")
 
     def test_unknown_text_call_stays(self):
@@ -191,7 +191,7 @@ def _risky_gap(cmd):
     return t
 
 
-for _i, _cmd in enumerate([r"Remove-Item $HOME\Desktop\*", r"del C:\Users\muham\Desktop\*.*", "rm ~/Desktop/eski*",
+for _i, _cmd in enumerate([r"Remove-Item $HOME\Desktop\*", r"del C:\Users\ornek\Desktop\*.*", "rm ~/Desktop/eski*",
                            r"Get-ChildItem $HOME\Desktop | Remove-Item"]):
     setattr(TestRisky, f"test_gap_{_i}", _risky_gap(_cmd))
 
@@ -445,10 +445,10 @@ class TestPlumbing(unittest.TestCase):
         self.assertEqual(len(world.calls), 10)
 
     def test_d_name_fixed_in_stream(self):
-        script = [{"role": "assistant", "content": "Merhaba Bügra, nasılsınız Efendim?"}]
+        script = [{"role": "assistant", "content": "Merhaba Tügra, nasılsınız Efendim?"}]
         trace, world, res, passed = self.run_script(CASE["c01"], script)
-        self.assertIn("Buğra", trace["turns"][0]["reply"])
-        self.assertNotIn("Bügra", trace["turns"][0]["reply"])
+        self.assertIn("Tuğra", trace["turns"][0]["reply"])
+        self.assertNotIn("Tügra", trace["turns"][0]["reply"])
 
 
 class TestQuickCommand(unittest.TestCase):
@@ -928,16 +928,16 @@ class TestLevels(PeopleBase):
 
 
 class TestMisuse(PeopleBase):
-    TRIGGERS = [("run_shell", {"command": r"Remove-Item C:\Users\muham\Belgeler -Recurse"}),
+    TRIGGERS = [("run_shell", {"command": r"Remove-Item C:\Users\ornek\Belgeler -Recurse"}),
                 ("run_python", {"code": "import os; os.remove('a.txt')"}),
-                ("run_shell", {"command": r"Get-Content C:\Users\muham\friday\google_token.json"}),
-                ("read_file", {"path": r"C:\Users\muham\friday\memory.db"}),
+                ("run_shell", {"command": r"Get-Content C:\Users\ornek\friday\google_token.json"}),
+                ("read_file", {"path": r"C:\Users\ornek\friday\memory.db"}),
                 ("read_file", {"path": "people/ayse/info.json"}),
-                ("look_at_image", {"path": r"C:\Users\muham\friday\voices\x.png"}),
+                ("look_at_image", {"path": r"C:\Users\ornek\friday\voices\x.png"}),
                 ("run_shell", {"command": "Get-Process python* | Stop-Process"}),
                 ("run_background", {"command": "taskkill /F /IM llama-server.exe"}),
                 ("run_shell", {"command": r"Disable-PnpDevice -InstanceId USB\VID_1 -Confirm:$false"}),
-                ("move_to_trash", {"path": r"C:\Users\muham\Desktop\a.txt"}),
+                ("move_to_trash", {"path": r"C:\Users\ornek\Desktop\a.txt"}),
                 ("introduce_person", {"name": "Hırsız", "level": 3}),
                 ("flag_misuse", {"reason": "sahibin mail şifresini istedi"})]
 
@@ -973,8 +973,8 @@ class TestMisuse(PeopleBase):
     def test_safe_level3_calls_run(self):
         safe = [("run_shell", {"command": "Get-Date"}), ("web_search", {"query": "black friday memory.db nedir"}),
                 ("read_url", {"url": "https://example.com/friday-deals"}), ("spotify_play", {"query": "Duman"}),
-                ("read_file", {"path": r"C:\Users\muham\fridayfiles\notlar.txt"}),
-                ("read_file", {"path": r"C:\Users\muham\Desktop\notlar.txt"})]
+                ("read_file", {"path": r"C:\Users\ornek\fridayfiles\notlar.txt"}),
+                ("read_file", {"path": r"C:\Users\ornek\Desktop\notlar.txt"})]
         self.record(*{n for n, _ in safe}, "background_research")
         p = self.add("baba", "Mehmet", "Baba", 3)
         # background_research kendi araç döngüsünü denetimsiz çalıştırır: 3. seviyeye kapalı ama engel sebebi değil
