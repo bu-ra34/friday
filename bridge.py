@@ -343,7 +343,7 @@ _MESSAGE = re.compile(r"\b(?:mesaj|sms|yaz)\w*", re.I)
 _NEG = re.compile(r"\b(?:mesaj|sms)\w*\s+(?:atma|gönderme|yollama)\b|\b(?:atma|gönderme|yollama)(?:yı|yi)?\s+"
                   r"(?:bırak|kapat|durdur)\w*", re.I)
 _KIN = (r"anne\w*|baba\w*|kardeş\w*|abi\w*|abla\w*|eşim\w*|karım\w*|kocam\w*|dede\w*|nine\w*|babaanne\w*|anneanne\w*|"
-        r"teyze\w*|hala\w*|amca\w*|dayı\w*|enişte\w*|yenge\w*|hacı\s+anam\w*")
+        r"teyze\w*|hala\w*|amca\w*|dayı\w*|enişte\w*|yenge\w*|(?:\w+\s+)?anam\w*")
 _CALL = re.compile(r"^\s*(?P<who>.{2,40}?)(?:['’]?(?:y?[ıiuü]|n[ıiuü]))\s+(?:(?:whatsapp|vatsap)\w*\s+)?(?:geri\s+)?"
                    r"ara(?:y[ıi]p|yarak|sana|r\s*m[ıi]s[ıi]n|y[ıi]ver)?\b[\s,.]*(?:ve\s+)?(?P<what>.*)$", re.I)
 _CALL_BACK = re.compile(r"^\s*geri\s+ara(?:y[ıi]p|sana|r\s*m[ıi]s[ıi]n)?\b[\s,.]*(?:ve\s+)?(?P<what>.*)$", re.I)

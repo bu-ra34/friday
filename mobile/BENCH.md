@@ -2,7 +2,7 @@
 
 > Example measurements from one test device. `brain.sh` detects your phone's big cores itself; numbers on other phones will differ. Run `sh brain.sh bench` to measure yours.
 
-Phone: Redmi Note 13 Pro 5G (SM7435, Snapdragon 7s Gen 2: cpu0-3 A55 1.96 GHz, cpu4-7 A78 2.4 GHz, dotprod yes, i8mm no),
+Phone: a mid-range Android 5G device (SM7435, Snapdragon 7s Gen 2: cpu0-3 A55 1.96 GHz, cpu4-7 A78 2.4 GHz, dotprod yes, i8mm no),
 11 GB RAM, of which Android and apps hold 5-7 GB. Termux, no root. llama.cpp 2cbca38 built on the phone (armv8.2-a+dotprod+fp16).
 Tools: `llama-bench -o jsonl` plus a sampler every 2 s (allowed CPUs, which CPUs the threads ran on, MemAvailable, swap,
 process RssAnon/RssFile/VmSwap, max CPU temperature, big-core frequency cap). Raw data: `~/models/sweep/` on the phone.
