@@ -109,8 +109,8 @@ public class Uyandirma extends Service {
         PendingIntent off = PendingIntent.getService(this, 12, new Intent(this, Uyandirma.class).setAction(ACTION_OFF),
             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification n = note(this, "Hey Friday açık", mode(this).equals(CHARGE)
-                ? "Telefon şarjdayken \"Hey Friday\" deyince açılır. Ses telefondan çıkmaz."
-                : "\"Hey Friday\" deyince açılır. Ses telefondan çıkmaz.", MainActivity.class)
+                ? "Telefon şarjdayken \"Hey Friday\" deyince dinler. Ses telefondan çıkmaz."
+                : "\"Hey Friday\" deyince dinler. Ses telefondan çıkmaz.", MainActivity.class)
             .addAction(new Notification.Action.Builder(0, "Kapat", off).build()).setOngoing(true).build();
         try {
             if (Build.VERSION.SDK_INT >= 30) startForeground(NOTE_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
@@ -237,7 +237,7 @@ public class Uyandirma extends Service {
     }
 
     private void wake() {
-        hold();  // mikrofon bosalsin; konusma bitince MainActivity birakir
+        hold();  // mikrofon bosalsin; konusma bitince panel (AsistanActivity) birakir
         Intent i = new Intent(this, AsistanActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         if (MainActivity.inForeground || Build.VERSION.SDK_INT < 29 || Settings.canDrawOverlays(this)) startActivity(i);
         else {  // "diger uygulamalarin uzerinde goster" izni yok: arka plandan ekran acilamaz
@@ -247,7 +247,7 @@ public class Uyandirma extends Service {
         final long until = SystemClock.elapsedRealtime() + 20000;  // ekran hic acilmadiysa dinlemeye geri don
         new Thread(() -> {
             while (SystemClock.elapsedRealtime() < until) SystemClock.sleep(500);
-            if (!MainActivity.talking) release();
+            if (!Ses.talking && !AsistanActivity.visible) release();
         }, "friday-wake-wait").start();
     }
 

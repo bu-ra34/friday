@@ -141,6 +141,29 @@ def move_to_trash(path: str) -> str:
     return f"Çöp klasörüne taşındı (geri alınabilir): {cop / p.name}"
 
 
+GELEN = "gelen"  # telefondan gönderilen dosyalar
+GELEN_OMUR = 7 * 86400
+GELEN_METIN = 24_000  # mesajla birlikte giden metin (karakter)
+
+
+def gelen_dosya(ad: str, b64: str) -> str:
+    """Sohbete eklenen dosya (model çağıramaz, ana süreç yollar): çalışma alanına yazar, metnini döndürür. İlk satır: yol."""
+    import base64
+    klasor = ALAN / GELEN
+    klasor.mkdir(exist_ok=True)
+    for eski in klasor.iterdir():
+        if time.time() - eski.lstat().st_mtime > GELEN_OMUR:
+            eski.unlink(missing_ok=True)
+    temiz = "".join(c if c.isalnum() or c in "._- " else "_" for c in Path(ad).name).strip(" .")[-80:] or "dosya"
+    yol = klasor / f"{time.strftime('%d%H%M%S')}-{temiz}"
+    yol.write_bytes(base64.b64decode(b64))
+    sinir, F.docs.CAP = F.docs.CAP, GELEN_METIN
+    try:
+        return f"{GELEN}/{yol.name}\n{F.TOOLS['read_doc'](str(yol))}"
+    finally:
+        F.docs.CAP = sinir
+
+
 def yukle():
     global F
     if F is not None:
@@ -169,9 +192,11 @@ def istek(b):
     with b, b.makefile("r", encoding="utf-8") as f:
         YEREL.b, YEREL.f = b, f
         try:
-            i = json.loads(f.readline(4 * 1024 * 1024))
+            i = json.loads(f.readline(20 * 1024 * 1024))
             ad, arg = i["ad"], i["arg"]
-            if ad not in ISCI or not isinstance(arg, dict):
+            if ad == "gelen_dosya":
+                sonuc = gelen_dosya(str(arg["ad"]), str(arg["b64"]))
+            elif ad not in ISCI or not isinstance(arg, dict):
                 sonuc = f"Bilinmeyen araç: {ad}"
             else:
                 try:

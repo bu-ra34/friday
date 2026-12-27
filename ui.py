@@ -49,6 +49,7 @@ PORTS = range(8770, 8780)  # 8770 doluysa sıradaki
 MAX_BODY = 16 * 1024
 MAX_UPLOAD_BODY = 24 * 1024 * 1024
 HUD_LAYOUT_BODY = 200 * 1024 + 1024  # hud.MAX_LAYOUT + zarf payı
+RESULT_BODY = 1400 * 1024  # /api/phone/result: metin + ekran görüntüsü (JPEG, base64)
 CALL_BODY = 1400 * 1024  # /api/phone/call: ≤30 sn 16 kHz PCM16, base64 (calls.MAX_AUDIO_BYTES)
 PING_SEC = 15
 HISTORY = 100      # pencere açılınca gösterilen son mesajlar (~50 soru-cevap)
@@ -155,7 +156,7 @@ def _broadcast(event):
 #     POLL_WAIT sn dolana kadar bekler, {"cmds":[{id,action,arg}]} döner. Uygulama kapalı / ekran kilitliyken de çalışır.
 #  2) WebView sayfası (window.FridayAndroid): ~10 sn'de bir /api/phone/hello; komut "phone_cmd" olayıyla, sadece o
 #     cid'li sayfaya. Yalnız servis çevrimdışıyken kullanılır.
-# Cevap her iki yolda da POST /api/phone/result {"id","result"}.
+# Cevap her iki yolda da POST /api/phone/result {"id","result"}; servis "screen" sonucuna "image" (base64 JPEG) ekleyebilir.
 PHONE_TTL = 30.0      # son hello / poll'dan bu kadar sn sonra telefon "çevrimdışı" sayılır
 PHONE_TIMEOUT = 10.0  # komut cevabı için bekleme (whatsapp gönderimi daha uzun sürer: PHONE_SLOW)
 PHONE_SLOW = {"whatsapp": 25.0, "instagram": 30.0, "screen": 15.0, "tap": 15.0, "type": 15.0, "back": 15.0,
@@ -214,12 +215,18 @@ def phone_poll(cid, wait=None):
         return cmds
 
 
-def phone_result(cid, result):
+phone_image = None  # fn(jpeg baytları) -> araç sonucuna eklenecek satır; yalnız sunucu modu bağlar (sunucu.yukle)
+
+
+def phone_result(cid, result, image=None):
     with _lock:
         slot = _phone_wait.get(cid)
         if slot is None:
             return False
-        slot[1] = str(result)[:4000]  # ekran dökümü (screen) ~3000 karakter
+    metin = str(result)[:7000]  # ekran dökümü (screen) en çok ~6000 karakter
+    if image and phone_image:
+        metin += "\n" + phone_image(image)
+    slot[1] = metin
     slot[0].set()
     return True
 
@@ -370,7 +377,9 @@ class _Server(ThreadingHTTPServer):
     block_on_close = False  # kapanışta açık olay akışlarının (sonsuz) bitmesi beklenmesin
     # Windows'ta SO_REUSEADDR kullanımdaki bir portu da bağlatıyor: "port dolu" anlaşılamaz, iki sunucu aynı portu
     # paylaşırdı. Tersine SO_EXCLUSIVEADDRUSE başka bir sürecin bizim portumuzu ele geçirmesini engeller.
-    allow_reuse_address = False
+    # Linux'ta tersi: yeniden başlatınca eski bağlantıların kalıntısı (TIME_WAIT) portu bir dakika kadar dolu gösterir;
+    # SO_REUSEADDR yalnız bunu geçer, dinleyen bir süreç varsa port yine dolu sayılır.
+    allow_reuse_address = os.name != "nt"
 
     def server_bind(self):
         if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
@@ -537,7 +546,7 @@ class _Handler(BaseHTTPRequestHandler):
     def _do_post(self):
         path = urlsplit(self.path).path
         limit = MAX_UPLOAD_BODY if path == "/api/upload" else (HUD_LAYOUT_BODY if path == "/api/hud/layout" else (
-            CALL_BODY if path == "/api/phone/call" else MAX_BODY))
+            CALL_BODY if path == "/api/phone/call" else (RESULT_BODY if path == "/api/phone/result" else MAX_BODY)))
         try:
             n = -1 if self.headers.get("Transfer-Encoding") else int(self.headers.get("Content-Length") or 0)
         except ValueError:
@@ -680,7 +689,7 @@ class _Handler(BaseHTTPRequestHandler):
             if path.endswith("hello"):
                 phone_hello(req["cid"])
                 return self._json(200, {"ok": True})
-            if not phone_result(req["id"], req.get("result", "")):
+            if not phone_result(req["id"], req.get("result", ""), req.get("image")):
                 return self._json(404, {"ok": False, "error": "Komut bulunamadı (süresi geçmiş olabilir)."})
             return self._json(200, {"ok": True})
         if path == "/api/phone/call":  # telefon araması konuşma döngüsü (calls.py): start | heard | audio | end | error

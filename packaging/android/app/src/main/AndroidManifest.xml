@@ -31,6 +31,10 @@
     <uses-permission android:name="android.permission.SEND_SMS" />
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <uses-permission android:name="android.permission.READ_SMS" />
+    <!-- "En yakin eczane nerede?" (location, 1.8): yalniz sorulunca, FRIDAY ekrandayken bakilir -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-feature android:name="android.hardware.location" android:required="false" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
     <!-- Android 11+: Tailscale kurulu mu; yuklu uygulamalar (open_app); konusma motoru (tts) -->
     <queries>
@@ -38,6 +42,18 @@
         <package android:name="com.whatsapp" />
         <package android:name="com.whatsapp.w4b" />
         <package android:name="com.instagram.android" />
+        <package android:name="com.spotify.music" />
+        <package android:name="com.google.android.apps.maps" />
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+        <intent>
+            <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="geo" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
@@ -64,9 +80,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <!-- Dijital asistan olarak secilebilir (Ayarlar > Varsayilan uygulamalar); "Hey Friday" de buradan girer -->
+        <!-- Konusma paneli: dijital asistan olarak secilebilir (Ayarlar > Varsayilan uygulamalar); "Hey Friday" ve ana ekran
+             widget'i da bunu acar. Uygulama acilmaz, arkadaki uygulama gorunur kalir. -->
         <activity android:name=".AsistanActivity" android:exported="true" android:excludeFromRecents="true"
-            android:taskAffinity="" android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            android:launchMode="singleInstance" android:taskAffinity=""
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
             <intent-filter>
                 <action android:name="android.intent.action.ASSIST" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -76,6 +95,19 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+        <receiver android:name=".FridayWidget" android:exported="true" android:label="FRIDAY">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info" />
+        </receiver>
+        <!-- "WhatsApp'tan ne geldi?": izni kullanici Ayarlar > Bildirim erisimi'nden verir -->
+        <service android:name=".BildirimDinleyici" android:exported="true" android:label="@string/notif_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
         <service android:name=".Uyandirma" android:exported="false" android:foregroundServiceType="microphone" />
         <service android:name=".LinkService" android:exported="false"
             android:foregroundServiceType="specialUse">

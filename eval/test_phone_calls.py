@@ -228,7 +228,7 @@ class Busy(unittest.TestCase):
         self.assertIn("CALL_MOVED", pa)
         self.assertNotIn("call_audio_method", pa)
         main = (JAVA / "MainActivity.java").read_text(encoding="utf-8")
-        for needle in ("Rahatsız Etme açıkken aramaları reddet ve SMS at", "Arama ve SMS izinleri", "Meşgul modu",
+        for needle in ("Rahatsız Etme açıkken aramaları reddet ve SMS at", "Telefon izinleri", "Meşgul modu",
                        "SEND_SMS", "RECEIVE_SMS"):
             self.assertIn(needle, main)
         for gone in ("Ses testi", "Arama ses yöntemi"):
@@ -248,7 +248,7 @@ class Busy(unittest.TestCase):
         ca = (JAVA / "CallAgent.java").read_text(encoding="utf-8")
         for parca in ("placeCall", 'w.contains("*")', "sureMatch(w, label)", "inCall(c)", "ACTION_DIAL"):
             self.assertIn(parca, ca)
-        self.assertEqual((JAVA / "Ses.java").read_text(encoding="utf-8").count("if (phoneCall()) { end"), 2)
+        self.assertEqual((JAVA / "Ses.java").read_text(encoding="utf-8").count("if (phoneCall()) { end"), 3)
         # mikrofon servisi yalnız "Hey Friday" için (Uyandirma), aramalar için değil
         self.assertEqual(re.findall(r'<service android:name="(\S+)"[^>]*"microphone"', man), [".Uyandirma"])
 

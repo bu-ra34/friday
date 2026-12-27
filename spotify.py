@@ -475,6 +475,13 @@ TOOL_SPECS = [
 ]
 
 if __name__ == "__main__":
+    import sys
+    if sys.argv[1:2] == ["--sunucu"] and len(sys.argv) == 3:
+        # Sunucu için AYRI giriş: Spotify her yenilemede yeni anahtar verir, aynı dosya iki yerde kullanılırsa biri düşer.
+        TOKEN_FILE = Path(sys.argv[2]).expanduser().resolve()
+        login()
+        print("Sunucu için Spotify girişi hazır. Dosyayı sunucuya koyun, sonra bu bilgisayardan silin.")
+        sys.exit()
     login()
     print(spotify_now())
     print(spotify_playlists())
