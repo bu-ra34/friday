@@ -482,11 +482,11 @@ class TestFactsSource(unittest.TestCase):
         self.assertIn('(user\'s exact words: "@ali\'ye yazdım, adresim x@y.com")', f.build_system())
 
     def test_phone_source_is_origin_not_words(self):
-        self.add("Telefonda Redmi kullanır.", "telefon")  # eski köprü kaydı
+        self.add("Telefonda Android kullanır.", "telefon")  # eski köprü kaydı
         self.assertIn('exact words: "telefon"', f.build_system())  # göç öncesi hâli (sorun buydu)
         f.migrate_facts(f.DB)
         system = f.build_system()
-        self.assertTrue(system.endswith("- Telefonda Redmi kullanır."))  # söz etiketi yok
+        self.assertTrue(system.endswith("- Telefonda Android kullanır."))  # söz etiketi yok
         self.assertNotIn('"telefon"', system)
         self.assertEqual(f.DB.execute("SELECT source FROM facts").fetchone()[0], "@telefon")
 
@@ -827,8 +827,8 @@ class TestTurnEvents(HookBase):
         self.assertEqual(d({"code": "print(open('x').read())"}), "")
         self.assertEqual(d({"fact": "şifrem 1234"}), "")
         self.assertEqual(d({"url": "https://site.com/a/b?token=abc123&x=1#y"}), "https://site.com/a/b")
-        self.assertEqual(d({"path": "C:\\Users\\muham\\friday\\google_token.json", "start": 1}),
-                         "C:\\Users\\muham\\friday\\google_token.json")
+        self.assertEqual(d({"path": "C:\\Users\\ornek\\friday\\google_token.json", "start": 1}),
+                         "C:\\Users\\ornek\\friday\\google_token.json")
         bearer = d({"command": "curl -H 'Authorization: Bearer abcDEF123456' https://api.x.com"})
         self.assertNotIn("abcDEF123456", bearer)
         self.assertNotIn("sk-ant-api03-abcdefghij1234567890", d({"command": "echo sk-ant-api03-abcdefghij1234567890"}))

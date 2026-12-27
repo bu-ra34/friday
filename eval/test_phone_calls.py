@@ -29,7 +29,7 @@ class _Calls(unittest.TestCase):
         fd, self.db = tempfile.mkstemp(suffix=".db")
         os.close(fd)
         self.addCleanup(lambda: os.path.exists(self.db) and os.remove(self.db))
-        p = mock.patch.dict(os.environ, {"FRIDAY_DB": self.db, "FRIDAY_OWNER_NAME": "Buğra Bey"})
+        p = mock.patch.dict(os.environ, {"FRIDAY_DB": self.db, "FRIDAY_OWNER_NAME": "Tuğra Bey"})
         p.start()
         self.addCleanup(p.stop)
         self.notes = []
@@ -82,10 +82,10 @@ class Routing(unittest.TestCase):
         self.assertNotIn("call", ui.PHONE_SLOW)  # telefon artık arama yapmaz
 
     def test_phone_profile_sent_to_app(self):
-        with mock.patch.dict(os.environ, {"FRIDAY_OWNER_NAME": "Buğra Bey"}):
+        with mock.patch.dict(os.environ, {"FRIDAY_OWNER_NAME": "Tuğra Bey"}):
             p = ui._phone_profile()
-        self.assertEqual(p["owner"], "Buğra Bey")
-        self.assertEqual(p["sms_text"], "Merhaba, ben Buğra Bey'in asistanı FRIDAY. Kendisi şu an müsait değil. "
+        self.assertEqual(p["owner"], "Tuğra Bey")
+        self.assertEqual(p["sms_text"], "Merhaba, ben Tuğra Bey'in asistanı FRIDAY. Kendisi şu an müsait değil. "
                                         "Buraya yazabilir veya WhatsApp'tan arayabilirsiniz.")
 
 
@@ -103,9 +103,9 @@ class Routing(unittest.TestCase):
 
 class Conversation(_Calls):
     def test_identification_first(self):
-        self.assertEqual(calls.identification(), "Merhaba, ben Buğra Bey'in asistanı FRIDAY.")
+        self.assertEqual(calls.identification(), "Merhaba, ben Tuğra Bey'in asistanı FRIDAY.")
         r = calls.start("out", "05551112233", "Kuaför", "randevu al")
-        self.assertTrue(r["say"].startswith("Merhaba, ben Buğra Bey'in asistanı FRIDAY."))
+        self.assertTrue(r["say"].startswith("Merhaba, ben Tuğra Bey'in asistanı FRIDAY."))
         self.assertFalse(r["end"])
         self.assertEqual(r["max_sec"], 600)
         r = calls.start("in", "05550000000")
@@ -330,7 +330,7 @@ class Appointment(_Calls):
         calls.heard(cid, "Merhaba buyurun")
         system = seen[0][0]["content"]
         self.assertIn("[RANDEVU:", system)
-        self.assertIn("Buğra", system)
+        self.assertIn("Tuğra", system)
 
 
 class FastMode(_Calls):
@@ -448,8 +448,8 @@ class _Sms(_Calls):
 
 class SmsRules(unittest.TestCase):
     def test_text(self):
-        with mock.patch.dict(os.environ, {"FRIDAY_OWNER_NAME": "Buğra Bey"}):
-            self.assertEqual(calls.sms_text(), "Merhaba, ben Buğra Bey'in asistanı FRIDAY. Kendisi şu an müsait "
+        with mock.patch.dict(os.environ, {"FRIDAY_OWNER_NAME": "Tuğra Bey"}):
+            self.assertEqual(calls.sms_text(), "Merhaba, ben Tuğra Bey'in asistanı FRIDAY. Kendisi şu an müsait "
                                                "değil. Buraya yazabilir veya WhatsApp'tan arayabilirsiniz.")
 
     def test_mobile_only(self):
@@ -510,7 +510,7 @@ class SmsConversation(_Sms):
             says.append(r["say"])
             self.assertEqual(r["replies_left"], 4 - i)
         self.assertTrue(r["end"])
-        self.assertTrue(says[-1].startswith("Notunuzu aldım, Buğra Bey size en kısa sürede dönecek"))
+        self.assertTrue(says[-1].startswith("Notunuzu aldım, Tuğra Bey size en kısa sürede dönecek"))
         self.assertNotIn("5321112233", calls.SMS_SESSIONS)  # yazışma kapandı ve kaydedildi
         self.assertEqual(self.notes[-1][0], "SMS yazışması: Ali")
         self.assertIn("SMS yazışması — Ali", calls.recent_calls())

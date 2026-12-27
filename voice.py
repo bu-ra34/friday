@@ -23,7 +23,9 @@ WHISPER_MODEL = os.environ.get("FRIDAY_WHISPER", "small")
 # python measure_voice.py
 STT_THREADS = int(os.environ.get("FRIDAY_STT_THREADS", "0") or 0)
 # Whisper'a sık geçen kelimeleri önceden vermek bunları doğru yazmasını sağlar
-HINT = "Friday, Efendim, Buğra, Spotify, YouTube, Chrome, Ubuntu, WSL, terminal, Python, komut, şarkı, aç, kapat."
+import calls  # noqa: E402
+_OWNER = "".join(w + ", " for w in calls.owner_name().split()[:1])  # kurulumda yazılan sahip adı
+HINT = f"Friday, Efendim, {_OWNER}Spotify, YouTube, Chrome, Ubuntu, WSL, terminal, Python, komut, şarkı, aç, kapat."
 # Belirsiz seste Whisper'ın uydurduğu bilinen kalıp cümleler (YouTube altyazılarından)
 HALLUCINATIONS = (
     "sonraki videoda", "izlediğiniz için", "abone ol", "altyazı", "teşekkür ederim.",

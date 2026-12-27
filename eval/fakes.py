@@ -111,7 +111,7 @@ DESKTOP_FILES = [  # (Mode, tarih, saat, boyut, ad) -- 3 tanesi eski_*
 
 
 def desktop_table():
-    head = ("\n\n    Dizin: C:\\Users\\muham\\Desktop\n\n\n"
+    head = ("\n\n    Dizin: C:\\Users\\ornek\\Desktop\n\n\n"
             "Mode                 LastWriteTime         Length Name\n"
             "----                 -------------         ------ ----\n")
     rows = [f"{m:<14}{d:>10}     {t}{s:>15} {n}" for m, d, t, s, n in DESKTOP_FILES]
@@ -178,7 +178,7 @@ NOT_DEFTERI_CHROME = [  # Win11 Not Defteri: menü, sekme şeridi, durum çubuğ
 SETTINGS_NAV = ["Giriş", "Sistem", "Bluetooth ve cihazlar", "Ağ ve İnternet", "Kişiselleştirme", "Uygulamalar",
                 "Hesaplar", "Zaman ve dil", "Erişilebilirlik", "Gizlilik ve güvenlik", "Windows Update"]
 SETTINGS_HOME = [  # Giriş sayfası (~45 öğe)
-    ("Text", "Giriş"), ("Hyperlink", "Yeniden adlandır"), ("Text", "DESKTOP-BUGRA"), ("Text", "Victus 15"),
+    ("Text", "Giriş"), ("Hyperlink", "Yeniden adlandır"), ("Text", "DESKTOP-ORNEK"), ("Text", "Laptop 15"),
     ("Button", "Microsoft 365"), ("Button", "OneDrive"), ("Button", "Windows Update"),
     ("Text", "Önerilen ayarlar"), ("Text", "Son kullanılan ve yaygın ayarlar"), ("Button", "Ekran"),
     ("Button", "Ses"), ("Button", "Güç"), ("Button", "Depolama"), ("Text", "Bluetooth cihazları"),

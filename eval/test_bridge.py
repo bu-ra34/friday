@@ -77,23 +77,23 @@ class Bridge(unittest.TestCase):
     def test_sync_merge(self):
         d = sqlite3.connect(self.db)
         d.execute("CREATE TABLE facts (id INTEGER PRIMARY KEY, ts TEXT, text TEXT, source TEXT)")
-        d.execute("INSERT INTO facts (ts, text, source) VALUES ('2026-01-01T00:00', 'Kullanıcının adı Buğra', 'x')")
+        d.execute("INSERT INTO facts (ts, text, source) VALUES ('2026-01-01T00:00', 'Kullanıcının adı Tuğra', 'x')")
         d.execute("INSERT INTO facts (ts, text, source) VALUES ('2026-01-01T00:00', 'Çayı şekersiz içer', 'x')")
         d.commit()
         d.close()
-        got = {"facts": [{"text": "kullanıcının adı buğra", "ts": "2025-01-01"},
+        got = {"facts": [{"text": "kullanıcının adı tuğra", "ts": "2025-01-01"},
                          {"text": "Çayı şekersiz içer.", "ts": "2026-09-09T00:00"},
-                         {"text": "Telefonda Redmi kullanır", "ts": "2026-02-02T00:00"}],
+                         {"text": "Telefonda Android kullanır", "ts": "2026-02-02T00:00"}],
                "episodes": [{"text": "Telefonda alarm kurduk.", "ts": "2026-02-02T08:00"}]}
         self.assertEqual(bridge.apply_memory(got, self.db), (2, 1))
         self.assertEqual(bridge.apply_memory(got, self.db), (0, 0))
         d = sqlite3.connect(self.db)
         sources = dict(d.execute("SELECT text, source FROM facts"))
         d.close()
-        self.assertEqual(sources["Telefonda Redmi kullanır"], "@telefon")  # kullanıcının sözü sanılmasın
+        self.assertEqual(sources["Telefonda Android kullanır"], "@telefon")  # kullanıcının sözü sanılmasın
         out = bridge.export_memory(self.db)
         texts = {f["text"] for f in out["facts"]}
-        self.assertEqual(texts, {"Kullanıcının adı Buğra", "Çayı şekersiz içer.", "Telefonda Redmi kullanır"})
+        self.assertEqual(texts, {"Kullanıcının adı Tuğra", "Çayı şekersiz içer.", "Telefonda Android kullanır"})
         self.assertEqual([e["text"] for e in out["episodes"]], ["Telefonda alarm kurduk."])
 
     def test_start_without_secret_is_off(self):

@@ -8,7 +8,7 @@ import bridge
 def calls(monkeypatch):
     log = []
     monkeypatch.setattr(bridge, "phone_do", lambda a, g="": log.append((a, g)) or "ok")
-    monkeypatch.setattr(bridge, "_last_caller", lambda: "Hacı Anam")
+    monkeypatch.setattr(bridge, "_last_caller", lambda: "Ayşe Teyzem")
     return log
 
 
@@ -30,7 +30,7 @@ def test_call_with_message(calls):
 
 def test_call_back_last_caller(calls):
     bridge.call_intent("geri ara uyuyacağımı söyle")
-    assert calls == [("call", "Hacı Anam|uyuyacağımı söyle")]
+    assert calls == [("call", "Ayşe Teyzem|uyuyacağımı söyle")]
 
 
 @pytest.mark.parametrize("text", ["dosyayı ara", "hava durumunu ara söyle", "google'da kediyi ara",
@@ -42,7 +42,7 @@ def test_not_call_intent(calls, text):
 
 def test_call_tap_blocked(monkeypatch):
     monkeypatch.setitem(bridge.STATE, "screen", 'Uygulama: com.whatsapp\n6. desc="Sesli arama" id=voice_call [tıklanır]\n'
-                                                '11. "Hacı Anam" [tıklanır]\n12. "Aramalar" [tıklanır]')
+                                                '11. "Ayşe Teyzem" [tıklanır]\n12. "Aramalar" [tıklanır]')
     assert bridge._call_tap_blocked("6")
     assert not any(bridge._call_tap_blocked(x) for x in ("11", "12", "Aramalar"))
     assert bridge.phone_do("tap", "6") == bridge.CALL_TAP_BLOCK

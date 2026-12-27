@@ -595,7 +595,7 @@ copy names exactly as the user wrote them, only capitalizing the first letter):
 
 
 # --- İsim düzeltme -------------------------------------------------------------
-# Küçük modeller Türkçe isimleri bozabiliyor (ör. "buğra" -> "Bürge", "Bügra"). İsimler modelin
+# Küçük modeller Türkçe isimleri bozabiliyor (ör. "tuğra" -> "Türge", "Tügra"). İsimler modelin
 # yazdığından değil, kullanıcının kendi yazdığından alınır.
 TR = str.maketrans("çğıöşüÇĞİÖŞÜ", "cgiosuCGIOSU")
 WORD = re.compile(r"\w+")
