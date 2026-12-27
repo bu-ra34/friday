@@ -99,7 +99,7 @@ class FakeFriday:
         return "14.11.2026 03:00, Cumartesi"
 
     def known_names(self):
-        return ["Buğra", "Friday"]
+        return ["Tuğra", "Friday"]
 
     def fix_names(self, text, names, threshold=0.85):
         return text
@@ -328,7 +328,7 @@ class TestTurnHelpersAndEdgeCases(unittest.TestCase):
         self.assertEqual(turn.with_efendim("Efendim, selam."), "Efendim, selam.")
         code = "```python\nprint(1)\n```"
         self.assertEqual(turn.with_efendim(code), code)
-        self.assertEqual(turn.with_efendim("Efendim nasılsınız?", address="Buğra Bey"), "Buğra Bey nasılsınız?")
+        self.assertEqual(turn.with_efendim("Efendim nasılsınız?", address="Tuğra Bey"), "Tuğra Bey nasılsınız?")
 
     def test_extract_text_tool_calls(self):
         self.f = FakeFriday()

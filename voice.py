@@ -18,7 +18,9 @@ RATE = 16000                 # whisper 16 kHz mono ister
 # Kodu değiştirmeden seçmek için: FRIDAY_WHISPER=large-v3-turbo (ortam değişkeni); varsayılan "small".
 WHISPER_MODEL = os.environ.get("FRIDAY_WHISPER", "small")
 # Whisper'a sık geçen kelimeleri önceden vermek bunları doğru yazmasını sağlar
-HINT = "Friday, Efendim, Buğra, Spotify, YouTube, Chrome, Ubuntu, WSL, terminal, Python, komut, şarkı, aç, kapat."
+import calls  # noqa: E402
+_OWNER = "".join(w + ", " for w in calls.owner_name().split()[:1])  # kurulumda yazılan sahip adı
+HINT = f"Friday, Efendim, {_OWNER}Spotify, YouTube, Chrome, Ubuntu, WSL, terminal, Python, komut, şarkı, aç, kapat."
 # Belirsiz seste Whisper'ın uydurduğu bilinen kalıp cümleler (YouTube altyazılarından)
 HALLUCINATIONS = (
     "sonraki videoda", "izlediğiniz için", "abone ol", "altyazı", "teşekkür ederim.",

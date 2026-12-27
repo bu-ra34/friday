@@ -545,7 +545,7 @@ class Sunucu(unittest.TestCase):
             import json, types, datetime, sunucu
             F = sunucu.yukle()
             import sunucu_ana as a
-            giden, soru, cevap = [], [], {"location": "41.034567,28.673456|20|3", "navigate": "Yol tarifi açıldı: X.", "media": "Sonraki şarkıya geçildi.",
+            giden, soru, cevap = [], [], {"location": "39.921567,32.853456|20|3", "navigate": "Yol tarifi açıldı: X.", "media": "Sonraki şarkıya geçildi.",
                 "car_mode": "Araba modu açıldı.", "notif_reply": "Cevap gönderildi", "play_search": "Telefondaki müzik uygulamasında aratılıp çalınıyor: X",
                 "notifications": "WhatsApp | Annem | 14:05 | Akşam gel\\nBanka | Onay | 14:06 | Doğrulama kodunuz 482913\\nWhatsApp | Ali | 14:07 | 12345 numaralı kapı"}
             a._telefon = lambda e, x="": giden.append((e, x)) or cevap.get(e, "Bilinmeyen telefon komutu: '%s'." % e)
@@ -563,11 +563,11 @@ class Sunucu(unittest.TestCase):
             istek = []
             def http(url, data=None, *x, **k):
                 istek.append(data.decode())
-                return json.dumps({"elements": [{"lat": 41.04, "lon": 28.67, "tags": {"name": "Uzak Eczanesi"}},
-                                                {"lat": 41.035, "lon": 28.6735, "tags": {"name": "Merkez Eczanesi"}}]})
+                return json.dumps({"elements": [{"lat": 39.93, "lon": 32.85, "tags": {"name": "Uzak Eczanesi"}},
+                                                {"lat": 39.922, "lon": 32.8535, "tags": {"name": "Merkez Eczanesi"}}]})
             a._http = http
             print("YER", F.quick_command("En yakın eczane nerede?"), giden[-1])
-            print("YUVARLAK", "41.035%2C28.673" in istek[0], "41.0345" in istek[0])
+            print("YUVARLAK", "39.922%2C32.853" in istek[0], "39.9215" in istek[0])
             print("ADLAR", [a._yer_adi(a._YAKIN.match(x)) for x in ("en yakın eczaneye götür", "bana en yakın marketi bul", "En yakın PTT'ye yol tarifi aç")])
             print("YER2", a.yer_niyeti("en yakın mutluluk nerede"), a.yer_niyeti("eczane nedir"))
             print("ARABA", F.quick_command("Araba modunu aç"), olay[-1], giden[-1])
@@ -590,7 +590,7 @@ class Sunucu(unittest.TestCase):
         self.assertIn("CEVAP Cevap gönderildi", c)
         self.assertIn("ISTENMEDI Gönderilmedi: onay verilmedi. ['Ali kişisine: Kapıyı aç']", c)
         self.assertRegex(c, r"YER Efendim, en yakın eczane Merkez Eczanesi, yaklaşık \d+ metre uzakta\. Yol tarifini açtım\. "
-                            r"\('navigate', '41\.035000,28\.673500\|Merkez Eczanesi'\)")
+                            r"\('navigate', '39\.922000,32\.853500\|Merkez Eczanesi'\)")
         self.assertIn("YUVARLAK True False", c)  # haritaya tam konum gitmez
         self.assertIn("ADLAR ['eczane', 'market', 'PTT']", c)
         self.assertIn("YER2 None None", c)
