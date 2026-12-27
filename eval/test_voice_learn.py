@@ -221,6 +221,7 @@ class TestLastSpeaker(VoiceRig):
             beams.append(beam)
             return "Friday saat kaç"
         with mock.patch.object(voice, "load_tiny", lambda: None), \
+                mock.patch.object(voice.endpoint, "FAST_WORDS", False), \
                 mock.patch.object(voice, "_transcribe", transcribe), \
                 contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(voice.wait_for_wake(), "saat kaç")

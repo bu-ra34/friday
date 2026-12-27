@@ -1051,6 +1051,39 @@ body.resizing #app, body.resizing .panel { transition: none; }
 }
 
 /* ---------- 5-Level Effort Mode Picker ---------- */
+.brain-row { position: relative; max-width: 820px; margin: 0 auto 7px; display: flex; align-items: center; gap: 10px; padding: 0 6px; }
+.brain-row > span { font: 500 12px/1.2 var(--font); color: var(--muted); }
+.brain-seg { display: inline-flex; padding: 3px; gap: 3px; border-radius: 11px; border: 1px solid var(--line-2); background: rgba(var(--accent-rgb), .05); }
+.brain-seg button {
+  min-height: 30px; padding: 0 13px; border: 1px solid transparent; border-radius: 8px; background: transparent;
+  color: var(--text-2); font: 600 12.5px/1 var(--font); cursor: pointer; white-space: nowrap;
+  transition: background .16s, border-color .16s, color .16s;
+}
+.brain-seg button:hover:not(:disabled) { background: rgba(var(--accent-rgb), .1); }
+.brain-seg button:disabled { opacity: .6; cursor: progress; }
+.brain-seg button[aria-checked="true"] { background: rgba(var(--accent-rgb), .18); border-color: var(--accent); color: var(--text); }
+.brain-seg button[data-brain="claude"][aria-checked="true"] { background: rgba(var(--sec-rgb), .18); border-color: var(--violet); }
+body[data-brain="claude"] .composer { border-color: rgba(var(--sec-rgb), .6); }
+.brain-setup {
+  position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); z-index: 27; padding: 16px 18px; border-radius: 14px;
+  border: 1px solid var(--line-2); background: rgba(6, 13, 24, .98); box-shadow: 0 22px 54px -16px rgba(0, 0, 0, .98);
+  color: var(--text-2); font: 400 13.5px/1.5 var(--font); max-height: 60vh; overflow-y: auto;
+}
+body[data-theme="jarvis"] .brain-setup { background: rgba(18, 11, 3, .98); }
+html[data-mode="light"] .brain-setup, html[data-mode="light"] body[data-theme="jarvis"] .brain-setup { background: rgba(255, 255, 255, .99); }
+.brain-setup h3 { margin: 0 0 8px; font: 600 15px/1.3 var(--font); color: var(--text); }
+.brain-setup ul { margin: 0 0 12px; padding-left: 18px; display: grid; gap: 5px; }
+.brain-setup .b-err { margin: 0 0 12px; color: var(--text); font-weight: 600; }
+.brain-setup .b-act { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.brain-setup .b-act button { min-height: 36px; padding: 0 14px; border-radius: 9px; border: 1px solid var(--line-2); background: transparent; color: var(--text); font: 600 13px/1 var(--font); cursor: pointer; }
+.brain-setup .b-act .b-go { border-color: var(--violet); background: rgba(var(--sec-rgb), .2); }
+.by { display: inline-block; margin-bottom: 6px; }
+@media (max-width: 560px) {
+  .brain-row { padding: 0; }
+  .brain-row > span { display: none; }
+  .brain-seg, .brain-seg button { flex: 1 1 0; }
+  .brain-seg button { min-height: 38px; padding: 0 8px; }
+}
 .effort-wrap { position: relative; display: flex; align-items: center; flex: none; }
 .effort-btn, .ef-item, [data-hubeffort] { --ef-color: var(--accent); }
 [data-effort="low"], [data-hubeffort="low"] { --ef-color: #94a3b8; }
@@ -1790,6 +1823,28 @@ html.hud-paused .hud-w *, html.hud-paused .hud-w { animation-play-state: paused 
     <button class="jump" id="jump" type="button" hidden aria-label="En yeni mesaja in"></button>
     <div class="cstrip" id="cstrip" role="list" aria-label="Bugün" hidden></div>
     <div class="attach-strip" id="attachStrip" hidden></div>
+    <div class="brain-row">
+      <span id="brainLbl">İstek nereye gitsin?</span>
+      <div class="brain-seg" id="brainSeg" role="radiogroup" aria-labelledby="brainLbl">
+        <button type="button" role="radio" aria-checked="true" data-brain="friday" title="Bu bilgisayardaki yerel model cevaplar">FRIDAY'e gitsin</button>
+        <button type="button" role="radio" aria-checked="false" tabindex="-1" data-brain="claude" title="Kendi Claude Code'unuz üzerinden Claude cevaplar">Claude'a gitsin</button>
+      </div>
+      <div class="brain-setup" id="brainSetup" role="dialog" aria-labelledby="brainSetupTitle" hidden>
+        <h3 id="brainSetupTitle">Claude bağlantısını aç</h3>
+        <ul>
+          <li>FRIDAY, bu bilgisayarda kurulu ve sizin giriş yaptığınız Claude Code'u kullanır. Şifre ya da anahtar istemez.</li>
+          <li>Claude, FRIDAY'in kendi beyniyle aynı yetkiyle çalışır: bütün araçları, hafızayı ve sohbetin tamamını (FRIDAY'e sorduklarınız dahil) görür.</li>
+          <li>Claude seçiliyken bunlar ve okuduğu her şey (ör. mail, takvim, dosya, ekran) Anthropic'e gider. Kullanım Claude sınırınızdan düşer.</li>
+          <li>Onay kuralları iki beyin için aynıdır: FRIDAY hangi işlemde soruyorsa Claude için de sorar, hangisinde sormuyorsa Claude için de sormaz.</li>
+        </ul>
+        <p class="b-err" id="brainErr" role="alert" hidden></p>
+        <div class="b-act">
+          <button type="button" id="brainCancel">Vazgeç</button>
+          <button type="button" class="b-go" id="brainPaid" hidden>Ücretli API hesabıyla yine de aç</button>
+          <button type="button" class="b-go" id="brainGo">Aç ve Claude'a geç</button>
+        </div>
+      </div>
+    </div>
     <form class="composer" id="composer" autocomplete="off">
       <textarea id="input" rows="1" placeholder="FRIDAY'e bir komut veya soru girin…" aria-label="Mesajınız" enterkeyhint="send" spellcheck="true"></textarea>
       <div class="actions">
@@ -2136,6 +2191,7 @@ html.hud-paused .hud-w *, html.hud-paused .hud-w { animation-play-state: paused 
         <div class="hub-row" style="padding-top:6px;border-top:1px solid var(--line);">
           <button type="button" class="hbtn chip-act" id="hubCodeModeBtn" aria-pressed="false">Kod Modu: Kapalı</button>
           <button type="button" class="hbtn chip-act" id="hubFastLowBtn" aria-pressed="false">Hızlı Küçük Model (Low): Kapalı</button>
+          <button type="button" class="hbtn chip-act" id="hubClaudeOff" hidden>Claude bağlantısını kapat</button>
         </div>
         <div style="font-size:12px;color:var(--muted);">Kod Modu kapalıyken sohbet önbelleği bozulmaz. Hızlı Küçük Model açıksa Low modunda Ollama küçük modelini (varsa) dener.</div>
       </div>
@@ -3042,6 +3098,73 @@ const EFFORT_META = {
 };
 const ui = { state: 'idle', conn: 'connecting', turn: null, compact: null, stick: true, sending: false, chatId: null, effort: 'medium', codeMode: false, fastLow: false };
 
+/* ---------- istek nereye gitsin: FRIDAY (yerel) / Claude (claudebrain.py) ---------- */
+const Brain = (() => {
+  const seg = $('brainSeg'), setup = $('brainSetup'), errEl = $('brainErr'), paid = $('brainPaid'), go = $('brainGo');
+  const btns = [...seg.querySelectorAll('button')];
+  let cur = 'friday', enabled = false;
+  function apply(d) {
+    if (!d) return;
+    enabled = d.enabled === true;
+    cur = enabled && d.route === 'claude' ? 'claude' : 'friday';
+    document.body.dataset.brain = cur;
+    for (const b of btns) {
+      const on = b.dataset.brain === cur;
+      b.setAttribute('aria-checked', String(on));
+      b.tabIndex = on ? 0 : -1;
+    }
+    $('hubClaudeOff').hidden = !enabled;
+    updateControls();
+  }
+  function close(focus) { setup.hidden = true; if (focus) btns[cur === 'claude' ? 1 : 0].focus(); }
+  function open() { errEl.hidden = true; paid.hidden = true; go.hidden = false; go.textContent = "Aç ve Claude'a geç"; setup.hidden = false; go.focus(); }
+  const busy = (v) => { for (const b of [...btns, go, paid]) b.disabled = v; };
+  async function enable(paidOk) {
+    busy(true);
+    const r = await apiAction('claude_enable', { enabled: true, paid_ok: paidOk === true }, { silent: true });
+    busy(false);
+    if (r.ok) { apply(r.data); close(false); toast('Bundan sonraki istekler Claude\'a gidecek.', 'notice'); el.input.focus(); return; }
+    errEl.textContent = r.error; errEl.hidden = false;
+    paid.hidden = r.code !== 'paid';
+    go.textContent = 'Tekrar dene';
+  }
+  async function pick(name) {
+    if (name === cur) { if (name === 'friday') close(false); return; }
+    if (name === 'claude' && !enabled) { open(); return; }
+    close(false);
+    busy(true);
+    const r = await apiAction('claude_route', { route: name });
+    busy(false);
+    if (r.ok) apply(r.data);
+    el.input.focus();
+  }
+  btns.forEach((b, i) => {
+    b.addEventListener('click', () => pick(b.dataset.brain));
+    b.addEventListener('keydown', (e) => {
+      if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
+      e.preventDefault(); btns[1 - i].focus();
+    });
+  });
+  go.addEventListener('click', () => enable(false));
+  paid.addEventListener('click', () => enable(true));
+  $('hubClaudeOff').addEventListener('click', disable);
+  $('brainCancel').addEventListener('click', () => close(true));
+  setup.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); } });
+  async function sync() {
+    const r = await apiAction('claude_status', {}, { silent: true });
+    if (r.ok) apply(r.data);
+  }
+  async function disable() {
+    const r = await apiAction('claude_enable', { enabled: false });
+    if (r.ok) { apply(r.data); toast(r.message, 'notice'); }
+  }
+  function badge(t) {  // cevabı Claude yazdıysa üstünde adı görünür
+    if (t && !t.by) { t.by = h('span', 'who by', 'Claude'); t.body.prepend(t.by); }
+  }
+  function unbadge(t) { if (t && t.by) { t.by.remove(); t.by = null; } }
+  return { route: () => cur, enabled: () => enabled, apply, sync, badge, unbadge };
+})();
+
 function setFastLow(on) {
   const active = !!on;
   ui.fastLow = active;
@@ -3129,7 +3252,7 @@ function updateControls() {
   el.mic.setAttribute('aria-label', micLabel);
   el.mic.title = micLabel;
   el.stop.hidden = !(ui.state === 'thinking' || ui.state === 'speaking');
-  el.input.placeholder = online ? "FRIDAY'e bir komut veya soru girin…" : 'Bağlantı bekleniyor…';
+  el.input.placeholder = !online ? 'Bağlantı bekleniyor…' : Brain.route() === 'claude' ? "Claude'a bir komut veya soru girin…" : "FRIDAY'e bir komut veya soru girin…";
 }
 
 /* =====================================================================
@@ -3220,8 +3343,9 @@ function makeAssistant(isStatic) {
   return { el: wrap, body, toolsEl: tools, content, text: '', streaming: false, ended: !!isStatic, tools: [], queued: false };
 }
 
-function addAssistantStatic(text) {
+function addAssistantStatic(text, brain) {
   const t = makeAssistant(true);
+  if (brain === 'claude') Brain.badge(t);
   t.text = String(text == null ? '' : text);
   t.content.innerHTML = renderMarkdown(t.text);
   t.el.classList.toggle('has-text', !!t.text.trim());
@@ -3398,7 +3522,7 @@ function loadHistory(msgs) {
   for (const m of msgs) {
     if (!m || typeof m !== 'object' || m.text == null) continue;
     if (m.role === 'user') addUser(m, true);
-    else addAssistantStatic(m.text);
+    else addAssistantStatic(m.text, m.brain);
   }
   setCompact(false);
   ui.compact = null;
@@ -3781,6 +3905,7 @@ function handleEvent(ev) {
     case 'assistant_start': {
       const t = ensureTurn();
       t.streaming = true;
+      if (ev.brain === 'claude') Brain.badge(t);
       queueRender(t);
       break;
     }
@@ -3795,6 +3920,7 @@ function handleEvent(ev) {
     case 'assistant_end': {
       const text = typeof ev.text === 'string' ? ev.text : null;
       const t = ui.turn && !ui.turn.ended ? ui.turn : (text && text.trim() ? ensureTurn() : null);
+      if (ev.brain !== 'claude') Brain.unbadge(t);
       if (t) endTurn(t, text);
       break;
     }
@@ -3870,6 +3996,9 @@ function handleEvent(ev) {
       break;
     case 'perf':
       showPerf(ev);
+      break;
+    case 'brain_route':
+      Brain.apply(ev);
       break;
     case 'effort':
       if (ev.level) setEffort(ev.level);
@@ -4192,11 +4321,11 @@ function connect() {
     return;
   }
   es = src;
-  src.onopen = () => { if (es !== src) return; retries = 0; kick(); setConn('open'); phoneHello(); };
+  src.onopen = () => { if (es !== src) return; retries = 0; kick(); setConn('open'); phoneHello(); Brain.sync(); };
   src.onmessage = (e) => { if (es === src) onSse(e); };
   ['history', 'state', 'level', 'telemetry', 'user', 'assistant_start', 'assistant_delta', 'assistant_end',
     'tool', 'tool_done', 'think_delta', 'tool_output', 'presence', 'notice', 'ping', 'panel', 'cards', 'confirm', 'confirm_done',
-    'chat', 'effort', 'mind_state', 'turn_issue', 'confirm_options', 'mic_level', 'phone_cmd', 'update_available'].forEach((n) => src.addEventListener(n, (e) => { if (es === src) onSse(e); }));
+    'chat', 'effort', 'mind_state', 'turn_issue', 'confirm_options', 'mic_level', 'phone_cmd', 'update_available', 'brain_route'].forEach((n) => src.addEventListener(n, (e) => { if (es === src) onSse(e); }));
   src.onerror = () => {
     if (es !== src) return;
     if (src.readyState === EventSource.CLOSED) {
@@ -4246,7 +4375,7 @@ async function apiAction(action, args, opts) {
     if (!res.ok || !data || data.ok === false) {
       const err = data && data.error ? String(data.error) : 'İşlem başarısız (' + res.status + ').';
       if (!opts || !opts.silent) toast(err, 'error');
-      return { ok: false, error: err };
+      return { ok: false, error: err, code: data && data.code };
     }
     return data;
   } catch (_) {
@@ -4393,7 +4522,7 @@ async function sendMessage(text) {
   if (ui.conn !== 'open') { toast('Bağlantı bekleniyor; mesaj gönderilemedi.', 'error'); return false; }
   ui.sending = true;
   updateControls();
-  const ok = await post('/api/send', { text });
+  const ok = await post('/api/send', { text, brain: Brain.route() });
   ui.sending = false;
   updateControls();
   return ok;
@@ -5288,6 +5417,9 @@ const Demo = (() => {
       return { ok: true, message: 'git ' + str(args.sub) + ' tamam', data: { is_diff: false, text: 'On branch main\nnothing to commit (demo)' } };
     }
     if (action === 'code_tests') return { ok: true, message: '496 test geçti (demo)', data: { text: 'Ran 496 tests in 1.72s\nOK' } };
+    if (action === 'claude_status') return { ok: true, data: { route: Brain.route(), enabled: Brain.enabled() } };
+    if (action === 'claude_enable') return { ok: true, message: 'Tamam (demo)', data: { route: args.enabled ? 'claude' : 'friday', enabled: !!args.enabled } };
+    if (action === 'claude_route') return { ok: true, message: 'Tamam (demo)', data: { route: args.route, enabled: true } };
     if (action === 'effort_get') {
       return {
         ok: true,

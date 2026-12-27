@@ -68,6 +68,7 @@ CORE_CODE_FILES = (
     "automation.py",
     "channels.py",
     "voice.py",
+    "address.py",
     "overhear.py",
     "mind.py",
     "wizard.py",

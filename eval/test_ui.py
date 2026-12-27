@@ -1501,6 +1501,7 @@ class TestVoiceHooks(unittest.TestCase):
         with mock.patch.object(voice, "record", record), mock.patch.object(voice, "load_tiny", lambda: None), \
                 mock.patch.object(voice, "_transcribe", transcribe), \
                 mock.patch.object(voice, "_verify", lambda a: ("owner", None)), \
+                mock.patch.object(voice.endpoint, "FAST_WORDS", False), \
                 mock.patch.object(voice, "_load_whisper", lambda: None), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(voice.wait_for_wake(), "saat kaç")
         self.assertEqual(heard, [2, 2])  # arayüz turu sırasında kaydedilen ses hiç işlenmedi

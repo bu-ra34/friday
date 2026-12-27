@@ -40,6 +40,23 @@ araç eklediğinde ilgili bölüme bir örnek cümle ekle.
 isteyen bir işte onayı atlatmaya çalışma; kullanıcıya neyin onay beklediğini kısaca söyle.
 
 <!-- bölüm: core -->
+## İstek nereye gitsin: FRIDAY ya da Claude
+
+Yazı kutusunun üstündeki düğme her isteğin nereye gideceğini seçer. FRIDAY her açılışta kendi yerel modeliyle başlar.
+- **FRIDAY'e gitsin:** bu bilgisayardaki yerel model cevaplar, konuşma bilgisayardan çıkmaz.
+- **Claude'a gitsin:** isteği, bu bilgisayara sizin kurduğunuz ve kendi hesabınızla giriş yaptığınız Claude Code cevaplar.
+  Varsayılan kapalıdır; ilk seçişte ne gönderildiğini anlatıp sorar ve yalnız bilgisayardan açılır. FRIDAY şifre,
+  anahtar ya da Claude girişi istemez, yalnız `claude` programını başlatır. Kullanım kendi Claude sınırınızdan düşer;
+  bu yüzden bağlantı kişisel kullanım içindir, başkalarına kendi hesabınız üzerinden hizmet vermek için değildir.
+- İki beyin aynı yetkidedir: Claude da bütün araçları, hafızayı, becerileri, kişiliği ve sohbetin tamamını görür; cevap
+  özeni ona da uygulanır. Onay kuralları ortaktır (riskli komut, internetten okunan içerik, `FRIDAY_AUTO_RUN`).
+- Claude seçiliyken sohbet, hafıza ve okunan içerik (mail, dosya, ekran...) Anthropic'e gider. Bir şey bilgisayarda
+  kalsın istiyorsanız onu yeni bir sohbette FRIDAY'e sorun; aynı sohbette Claude'a geçince önceki mesajlar da gider.
+- Claude seçiliyken de yerel modelde kalanlar: görüntü tanıma, arka plan araştırması, kod otopilotu, gün özetleri.
+- "Saat kaç", "müziği durdur" gibi anında cevaplar ve tanıştırılmış kişilerin istekleri her zaman yerelde kalır.
+- Kapatmak: Komut Merkezi > Cevap özeni > "Claude bağlantısını kapat". Program başka yerdeyse `FRIDAY_CLAUDE=tam yol`.
+- Sorun çıkarsa cevap yerine nedeni yazar: Claude Code yok, giriş yok (`claude auth login`), sınır doldu (sıfırlanma saatiyle).
+
 ## Temel: hafıza, terminal, Python, dosya, web
 
 - **Hafıza:** `remember` kalıcı bir bilgi kaydeder ("kahvemi şekersiz içerim, bunu unutma"). `who_what` bir kişi ya da
@@ -121,6 +138,12 @@ isteyen bir işte onayı atlatmaya çalışma; kullanıcıya neyin onay bekledi�
 
 - **Konuşma akışı (deneme, `FRIDAY_BARGE_IN=1` ile açılır):** FRIDAY konuşurken araya girebilirsiniz; susar ve hemen
   dinler. Kendi sesini duyup boş yere susarsa oturumda kendini kapatır. Kulaklıkla en iyi çalışır.
+- **Yalnız seslenince cevap:** adı geçen her söze atlamaz; "Friday, ışığı kapat" ona söylenmiştir, "Friday'i
+  güncelledim" ya da "Friday çok yavaş çalışıyor" ondan söz eder, susar. Emin olamazsa da susar; o zaman adından sonra
+  emir ya da soru söyleyin ("Friday, saat kaç?"). Eskisi gibi her duyduğunda uyansın isterseniz `FRIDAY_ADDRESS=0`.
+- **Söz bitince hızlı cevap:** cümleniz bitmiş görünüyorsa mikrofon beklemeden kapanır, yarım görünüyorsa sizi bekler;
+  o arada devam ederseniz söz baştan sona birlikte anlaşılır. Kısa komutları ("saat kaç", "sesi kıs") yanlış anlarsa
+  `FRIDAY_FAST_WORDS=0`, eski dinleme için `FRIDAY_FAST_END=0`. Ölçmek için `python measure_voice.py`.
 - **Kendiliğinden haber:** yaklaşan Google Takvim toplantısı (10 dk önce), dolan bellek/disk, azalan pil kısa bir cümleyle
   söylenir; gece 23:00-08:00 arası yalnız ekrana yazılır, odak/toplantı modunda yalnız toplantı uyarısı gelir.
 - **Kişilik:** sakin, sıcak, kısa ve ara sıra esprili. Değiştirmek için FRIDAY klasörüne `kisilik.md` yazın

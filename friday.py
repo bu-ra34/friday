@@ -33,6 +33,7 @@ import desktop
 import dictate
 import browser
 import channels
+import claudebrain
 import codeagent
 import docs
 import codews
@@ -496,7 +497,7 @@ CTX, GEN_RESERVE = (LLAMA_CTX if BACKEND == "llamacpp" else 8192), 1024
 # Ayrı dosyalara alınan parçalar: kişiler/izinler (persons.py), arayüz köprüsü (uibridge.py), tur döngüsü (turn.py).
 # Ortak durum (DB, UI_EMIT, chat_once, TOOLS...) bu modülde kalır; onlar çağrı anında F (= bu modül) üzerinden okur.
 # Adları buradan da erişilir (friday.respond, friday.check_call...): testler, idle.py ve eval öyle kullanıyor.
-for _m in (persons, turn, uibridge, codeagent):
+for _m in (persons, turn, uibridge, codeagent, claudebrain):
     _m.bind(sys.modules[__name__])
 from persons import (  # noqa: E402,F401
     GUEST_TOOLS, LEVEL_TOOLS, OWNER_ONLY, UNCHECKED, BAN_MINUTES, LIVE, PERSON_CHATS, RESERVED_IDS, OWN_FILES,
@@ -2780,8 +2781,9 @@ class Session:
         UI_SET_CHAT(self.chat_id, self.chat_title)
         return data
 
-    def handle(self, user, heard=False, from_ui=False):
+    def handle(self, user, heard=False, from_ui=False, brain=None):
         """Kapılardan geçmiş girdi: kim konuştu, puan, vedalaşma, sesi aç/kapa, kısayol ya da respond().
+        brain: "friday" / "claude" (arayüzde seçilen beyin; None = şu an seçili olan). Yalnız sahibin istekleri için.
         Dönüş: "refused" (konuşan dinlenmedi), "bye", "quit" (FRIDAY kapanır), "done" (modele gitmeden bitti),
         "responded"."""
         person = None  # konuşan tanıştırılmış biriyse kaydı (people()); None = sahip
@@ -2802,12 +2804,12 @@ class Session:
         UI_EMIT({"type": "state", "state": "thinking"})
         idle.turn_started()  # boş zaman beyni (idle.py) hemen durur
         try:
-            return self._answer(user, person, from_ui)
+            return self._answer(user, person, from_ui, brain or claudebrain.route())
         finally:
             idle.turn_ended()
             UI_EMIT({"type": "state", "state": "idle"})
 
-    def _answer(self, user, person, from_ui):
+    def _answer(self, user, person, from_ui, brain="friday"):
         global mouse_sticky
         speaker, who = self.speaker, person["name"] if person else None
         bye = ("çık", "exit", "kapat", "görüşürüz") + (("teşekkürler", "sağ ol", "tamam bu kadar")
@@ -2874,6 +2876,7 @@ class Session:
             cid = self._ensure_chat(user)
             log("user", user, chat_id=cid)
         TURN[0] = None
+        claude = {"brain": "claude"} if brain == "claude" and not person else {}
         convo = person_chat(person) if person else self.messages
         # Erken onay: ilk token/araç olayı ACK_AFTER sn içinde gelmezse arayüze kısa bir "bakıyorum" notu (geçmişe girmez)
         FIRST_TOKEN.clear()
@@ -2883,7 +2886,7 @@ class Session:
         ack.daemon = True
         ack.start()
         try:
-            reply = respond(user, convo, speaker, person=person) if person else respond(user, convo, speaker)
+            reply = respond(user, convo, speaker, person=person) if person else respond(user, convo, speaker, **claude)
         except KeyboardInterrupt as e:  # Ctrl+C ya da arayüzün Durdur düğmesi sadece bu cevabı keser, FRIDAY kapanmaz
             drop_turn(convo)  # yarım kalan araç çağrıları geçmişi bozmasın
             speaker and speaker.stop()
@@ -2900,14 +2903,26 @@ class Session:
             restore_own_window()  # ekrana bakarken küçültülen terminal cevap bitince geri gelsin
         self.last_reply = reply
         self.last_id = None if person else log("assistant", reply, chat_id=cid)
+        if claude:
+            with DB_LOCK:
+                claudebrain.mark_log(DB, self.last_id)
         return "responded"
 
     # --- arayüzden gelenler (ui.handlers): HTTP iş parçacığında çağrılır, işi ui_loop'a sıraya koyar -------------
-    def ui_send(self, text):
-        """Arayüzden yazılan sahibin klavyesi sayılır: klavye kuralı aynen geçerli. None = sıraya alındı."""
+    @staticmethod
+    def _inbox_item(kind, text, brain=None):
+        """Seçim sıraya alınırken sabitlenir: istek beklerken düğme değişse de gösterilen yere gider."""
+        brain = brain or claudebrain.route()
+        return (kind, text, brain) if brain == "claude" else (kind, text)
+
+    def ui_send(self, text, brain=None):
+        """Arayüzden yazılan sahibin klavyesi sayılır: klavye kuralı aynen geçerli. None = sıraya alındı.
+        brain: isteği yazan pencerede o an görünen seçim ("friday" / "claude")."""
         if not keyboard_allowed(self.watcher):
             return KEYBOARD_REFUSED
-        self.inbox.put(("text", text))
+        if brain == "claude" and not claudebrain.enabled():
+            return claudebrain.MSG["off"]
+        self.inbox.put(self._inbox_item("text", text, brain))
         return None
 
     def ui_mic(self):
@@ -2918,7 +2933,7 @@ class Session:
             return "Yüzünüzü göremiyorum, dinlemiyorum."
         if not keyboard_allowed(self.watcher):
             return KEYBOARD_REFUSED
-        self.inbox.put(("mic", None))
+        self.inbox.put(self._inbox_item("mic", None))
         return None
 
     def ui_confirm(self, cid, ok, remember=False):
@@ -2963,7 +2978,7 @@ class Session:
                 UI_EMIT({"type": "notice", "text": f"Hata: {e}"[:200]})
                 UI_EMIT({"type": "state", "state": "idle"})
 
-    def ui_turn(self, kind, text):
+    def ui_turn(self, kind, text, brain="friday"):
         voice = sys.modules.get("voice") if self.voice_mode else None
         # Uyandırma döngüsü bu arada dinlemesin: arayüzden söylenen "Friday, ..." ikinci kez işlenmesin
         with voice.held() if voice else contextlib.nullcontext():
@@ -2980,7 +2995,7 @@ class Session:
                             return None
                     else:
                         print(f"Sen (arayüz): {text}")
-                    result = self.handle(text, heard=kind == "mic", from_ui=True)
+                    result = self.handle(text, heard=kind == "mic", from_ui=True, brain=brain)
                 except Exception:
                     for convo in (self.messages, *PERSON_CHATS.values()):
                         drop_turn(convo)  # yarım kalan tur geçmişi bozmasın
@@ -3186,6 +3201,8 @@ def main(argv=None):
                     user = ui_listen(wake_mode)
                     if barged_listen:
                         barged_listen = voice.barge_result(bool(user)) and False
+                    if user and voice.only_mentioned(user):  # yanındakine FRIDAY'den söz etti: cevap verme
+                        user = ""
                     follow = heard = bool(user) and voice_allowed(watcher)
                     if not follow:
                         continue

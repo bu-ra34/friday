@@ -19,6 +19,7 @@ LOG = Path(os.environ.get("FRIDAY_DB") or Path(__file__).parent / "memory.db").p
 PERF_KEEP = 500
 ON = os.environ.get("FRIDAY_PROFIL", "1") != "0"
 STAGES = (  # (anahtar, Türkçe ad): tabloda bu sırayla
+    ("hear_ms", "Söz bitişinden yazıya"),
     ("stt_ms", "Ses tanıma"),
     ("prep_ms", "İstem hazırlama"),
     ("ttft_ms", "İlk token"),
@@ -26,7 +27,7 @@ STAGES = (  # (anahtar, Türkçe ad): tabloda bu sırayla
     ("tools_ms", "Araçlar"),
     ("first_audio_ms", "İlk ses (turun başından)"),
     ("total_ms", "Tur toplamı (ses tanıma hariç)"),
-    ("e2e_ms", "Uçtan uca (ses tanıma dahil)"),
+    ("e2e_ms", "Uçtan uca (söz bitişinden)"),
 )
 
 _lock = threading.Lock()
@@ -131,7 +132,7 @@ def end(kind="model"):
     except Exception:
         pass
     ev = {"type": "perf", **{k: rec.get(k) for k in ("kind", "total_ms", "ttft_ms", "tps", "cache_pct", "tools_ms",
-                                                     "prompt_n", "steps", "stt_ms") if rec.get(k) is not None}}
+                                                     "prompt_n", "steps", "stt_ms", "hear_ms") if rec.get(k) is not None}}
     if EMIT is not None:
         try:
             EMIT(ev)
@@ -228,9 +229,13 @@ def report(rows):
     if quick:
         q = [r["total_ms"] for r in quick if r.get("total_ms") is not None]
         out += [f"Anında cevaplar (modelsiz): medyan {statistics.median(q):.0f} ms", ""]
+    hear = [r["hear_ms"] for r in rows if r.get("hear_ms")]
+    if hear:
+        out += [f"Sözün bitişinden yazının hazır olmasına (sesli {len(hear)} tur): medyan "
+                f"{_fmt(statistics.median(hear))}, %95 {_fmt(_pct(hear, 0.95))}", ""]
     for r in model:
         if r.get("total_ms") is not None:
-            r["e2e_ms"] = r["total_ms"] + (r.get("stt_ms") or 0)
+            r["e2e_ms"] = r["total_ms"] + (r.get("hear_ms") or r.get("stt_ms") or 0)
     if model:
         tot = statistics.median([r["e2e_ms"] for r in model if r.get("e2e_ms")] or [0]) or 1
         out += ["| Aşama | Tur | Medyan | %95 | Turun payı |", "|---|---:|---:|---:|---:|"]
@@ -240,7 +245,8 @@ def report(rows):
             if not vals:
                 continue
             med, p95 = statistics.median(vals), _pct(vals, 0.95)
-            summary = key in ("total_ms", "e2e_ms", "first_audio_ms")
+            # hear_ms ses tanımayı kapsar: iki kez sayılmasın
+            summary = key in ("total_ms", "e2e_ms", "first_audio_ms", "hear_ms")
             share = "" if summary else f"%{min(100, 100 * med / tot):.0f}"
             if not summary and (worst is None or med > worst[1]):
                 worst = (label, med)
