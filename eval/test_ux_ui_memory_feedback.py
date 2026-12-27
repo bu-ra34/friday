@@ -96,11 +96,11 @@ class TestMemview(Base):
     def test_facts_edit_delete(self):
         self.sql("CREATE TABLE facts (id INTEGER PRIMARY KEY, ts TEXT, text TEXT, source TEXT)")
         self.sql("INSERT INTO facts (ts, text, source) VALUES ('2026-01-01T10:00','Kahveyi sever','@overhear'),"
-                 "('2026-01-02T10:00','Adı Buğra', NULL)")
+                 "('2026-01-02T10:00','Adı Tuğra', NULL)")
         fs = memview.facts()
-        self.assertEqual([f["text"] for f in fs], ["Adı Buğra", "Kahveyi sever"])
-        self.assertIsNone(memview.update_fact(fs[0]["id"], "  Adı   Bugra "))
-        self.assertEqual(memview.facts()[0]["text"], "Adı Bugra")
+        self.assertEqual([f["text"] for f in fs], ["Adı Tuğra", "Kahveyi sever"])
+        self.assertIsNone(memview.update_fact(fs[0]["id"], "  Adı   Tugra "))
+        self.assertEqual(memview.facts()[0]["text"], "Adı Tugra")
         self.assertIsNotNone(memview.update_fact(fs[0]["id"], "  "))
         self.assertIsNone(memview.delete_fact(fs[0]["id"]))
         self.assertIsNotNone(memview.delete_fact(fs[0]["id"]))

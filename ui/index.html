@@ -2183,7 +2183,7 @@ html.hud-paused .hud-w *, html.hud-paused .hud-w { animation-play-state: paused 
       <div class="hub-card">
         <h4><span>Aktif Proje Çalışma Alanı</span><span id="hubCodeRoot" style="color:var(--violet);">Proje açık değil</span></h4>
         <form class="hub-row" id="hubCodeOpenForm">
-          <input type="text" class="hinp grow" id="hubCodePath" placeholder="Proje klasör yolu (ör. C:\Users\muham\friday)">
+          <input type="text" class="hinp grow" id="hubCodePath" placeholder="Proje klasör yolu (ör. C:\Users\ornek\friday)">
           <button type="button" class="hbtn chip-act" id="hubCodeFridayBtn">FRIDAY klasörü</button>
           <button type="submit" class="hbtn prim">Aç</button>
         </form>
@@ -4970,7 +4970,7 @@ const Demo = (() => {
     },
     {
       voice: true, who: 'Anne',
-      pre: { type: 'presence', camera: true, people: ['Buğra', 'Anne'] },
+      pre: { type: 'presence', camera: true, people: ['Tuğra', 'Anne'] },
       user: 'FRIDAY, biraz sakin bir müzik açar mısın?',
       tools: [['spotify_play', 'sakin akustik', 1100, 'Çalıyor: Sakin Akustik']],
       reply: "Elbette. Spotify'da *Sakin Akustik* çalma listesini başlattım.",
@@ -5033,7 +5033,7 @@ const Demo = (() => {
           emit({ type: 'chat', id: dActiveChatId, title: (DEMO_CHATS.find((x) => x.id === dActiveChatId) || {}).title || '' });
           emit({ type: 'effort', level: dEffort, label: EFFORT_META[dEffort].label, short: EFFORT_META[dEffort].name, desc: EFFORT_META[dEffort].sub });
           emit({ type: 'cards', items: CARDS });
-          emit({ type: 'presence', camera: true, people: ['Buğra'] });
+          emit({ type: 'presence', camera: true, people: ['Tuğra'] });
           emit({ type: 'telemetry', gpu_temp: 52, vram_used: 7092, vram_total: 8188, gpu_util: 14, ram_used: 10.1, ram_total: 15.6, ram_pct: 64, model: 'Qwen3.6-35B-A3B', ctx: 128, tps: 16.2, project: '', effort: dEffort });
           emit({ type: 'state', state: 'idle' });
           await sleep(cycle === 0 ? 5000 : 2800, g);
@@ -5078,19 +5078,19 @@ const Demo = (() => {
   const DEMO_MAILS = [
     {
       id: 'demo_m1', from: 'LinkedIn Bildirimleri', from_raw: 'LinkedIn <notifications@linkedin.com>',
-      to: 'muham@example.com', date: 'Bugün 09:14', subject: 'Yeni iş ilanı eşleşmeleri: Yapay Zeka Mühendisi',
+      to: 'ornek@example.com', date: 'Bugün 09:14', subject: 'Yeni iş ilanı eşleşmeleri: Yapay Zeka Mühendisi',
       snippet: 'Profilinize uygun 4 yeni yerel LLM & GPU pozisyonu bulundu.', unread: true,
-      body: 'Merhaba Buğra,\n\nProfilinize uygun yeni ilanlar:\n1. Senior Local AI Systems Engineer\n2. GPU Inference & C++/Python Architect\n\nTest güvenliği: \x3cscript>alert("xss")\x3c/script> metin olarak kalır.',
+      body: 'Merhaba Tuğra,\n\nProfilinize uygun yeni ilanlar:\n1. Senior Local AI Systems Engineer\n2. GPU Inference & C++/Python Architect\n\nTest güvenliği: \x3cscript>alert("xss")\x3c/script> metin olarak kalır.',
     },
     {
       id: 'demo_m2', from: 'Kargo Takip', from_raw: 'Kargo <bilgi@kargo.example>',
-      to: 'muham@example.com', date: 'Bugün 08:40', subject: 'Gönderiniz dağıtıma çıktı (#TR94821)',
+      to: 'ornek@example.com', date: 'Bugün 08:40', subject: 'Gönderiniz dağıtıma çıktı (#TR94821)',
       snippet: 'Paketiniz bugün 14:00 - 17:00 saatleri arasında teslim edilecek.', unread: true,
       body: 'Sayın Müşterimiz,\n\n#TR94821 numaralı gönderiniz şube kuryesine teslim edilmiştir.\nTahmini teslimat: Bugün 14:00 - 17:00.',
     },
     {
       id: 'demo_m3', from: 'GitHub', from_raw: 'GitHub <noreply@github.com>',
-      to: 'muham@example.com', date: 'Dün 21:05', subject: '[friday] CI doğrulama paketi geçti (496/496)',
+      to: 'ornek@example.com', date: 'Dün 21:05', subject: '[friday] CI doğrulama paketi geçti (496/496)',
       snippet: 'Tüm birim ve güvenlik testleri başarıyla tamamlandı.', unread: false,
       body: 'Workflow: friday-local-suite\nSonuç: 496/496 başarılı\nSüre: 1.8 sn.',
     },
@@ -5104,7 +5104,7 @@ const Demo = (() => {
     '24.11 Sal 15:00 Diş hekimi',
     '25.11 Çar 14:00 Stark Core Senkronizasyon',
   ];
-  let dRemSeq = 103, dCodeRoot = 'C:\\Users\\muham\\friday', dBrainOn = true, dPerfMode = 'dengeli';
+  let dRemSeq = 103, dCodeRoot = 'C:\\Users\\ornek\\friday', dBrainOn = true, dPerfMode = 'dengeli';
   let dEffort = 'medium', dChatSeq = 4, dActiveChatId = 'demo-c1';
   let dWorkspace = 'genel';
   let dSoulText = '# FRIDAY Kişilik & Kurallar (Demo)\n- Kısa, net, Türkçe yönetici özeti ver.\n- Mali onaylarda mutlaka teyit iste.';
@@ -5113,10 +5113,10 @@ const Demo = (() => {
     { slug: 'toplanti-aksiyon', name: 'Toplantı Aksiyonları', description: 'Ses dökümünden karar ve görev maddeleri çıkarır.', triggers: 'toplantı, ses, özet', workspace: 'genel' },
   ];
   const DEMO_WATCH = [
-    { id: 'w_demo1', folder: 'C:\\Users\\muham\\Documents\\Faturalar', mode: 'invoice_scan', workspace: 'muhasebe', enabled: true },
+    { id: 'w_demo1', folder: 'C:\\Users\\ornek\\Documents\\Faturalar', mode: 'invoice_scan', workspace: 'muhasebe', enabled: true },
   ];
   const DEMO_SNAPS = [
-    { id: 'snap_demo1', ts: '2026-11-27T01:15:00', orig_path: 'C:\\Users\\muham\\friday\\SOUL.md', size: 1240, note: 'Otomatik yedek', restored_ts: '' },
+    { id: 'snap_demo1', ts: '2026-11-27T01:15:00', orig_path: 'C:\\Users\\ornek\\friday\\SOUL.md', size: 1240, note: 'Otomatik yedek', restored_ts: '' },
   ];
   let dMindSeq = 3;
   const dMindThreads = [
@@ -5194,10 +5194,10 @@ const Demo = (() => {
     }
     if (action === 'spotify_playlists') {
       return { ok: true, data: { items: [
-        { id: 'pl1', name: 'STARK WORKSHOP', tracks: 42, owner: 'Buğra' },
-        { id: 'pl2', name: 'Sakin Akustik', tracks: 28, owner: 'Buğra' },
-        { id: 'pl3', name: 'Gece Kodu', tracks: 64, owner: 'Buğra' },
-        { id: 'pl4', name: 'Rock Klasikleri', tracks: 51, owner: 'Buğra' },
+        { id: 'pl1', name: 'STARK WORKSHOP', tracks: 42, owner: 'Tuğra' },
+        { id: 'pl2', name: 'Sakin Akustik', tracks: 28, owner: 'Tuğra' },
+        { id: 'pl3', name: 'Gece Kodu', tracks: 64, owner: 'Tuğra' },
+        { id: 'pl4', name: 'Rock Klasikleri', tracks: 51, owner: 'Tuğra' },
       ] } };
     }
     if (action === 'spotify_play') {
@@ -6115,7 +6115,7 @@ const Hub = (() => {
     lastCodeOut = { title, content: str(text), kind: kind || 'text', lang: lang || '' };
     $('hubCodeToPanel').hidden = false;
   }
-  $('hubCodeFridayBtn').addEventListener('click', () => { $('hubCodePath').value = 'C:\\Users\\muham\\friday'; });
+  $('hubCodeFridayBtn').addEventListener('click', () => { $('hubCodePath').value = '~\\friday'; });
   $('hubCodeOpenForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const path = $('hubCodePath').value.trim();

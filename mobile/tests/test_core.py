@@ -24,7 +24,7 @@ FACTS = [
     "Kullanıcıya sadece 'Efendim' diye hitap et, ismini asla kullanma; cevaplar kısa ve net olsun.",
     "Kullanıcı yerel çalışan kişisel asistanı FRIDAY'i kendisi geliştiriyor, Python ve llama.cpp kullanıyor.",
     "Kullanıcının bilgisayarında RTX 4060 Laptop ekran kartı ve 16 GB RAM var, Windows 11 kullanıyor.",
-    "Kullanıcının telefonu Redmi Note 13 Pro 5G; FRIDAY'in telefon sürümünü Termux üzerinde çalıştırıyor.",
+    "Kullanıcının telefonu orta sınıf bir Android 5G; FRIDAY'in telefon sürümünü Termux üzerinde çalıştırıyor.",
     "Kullanıcı Spotify Premium kullanıyor, çalışırken genelde sakin elektronik ve lo-fi müzik dinliyor.",
     "Kullanıcı Türkçe rock seviyor; Duman, Manga ve Mor ve Ötesi en sevdiği gruplar arasında.",
     "Kullanıcı sabahları kahveyi şekersiz içiyor, akşamları ise bitki çayını tercih ediyor.",
@@ -108,7 +108,7 @@ class RouterTest(unittest.TestCase):
         "phone": ["7'de alarm kur", "beni sabah uyandır", "10 dakikalık zamanlayıcı", "pil kaç", "şarj durumu",
                   "feneri aç", "fener kapat", "sesi kıs", "sesi aç", "bildirim gönder", "whatsapp'ı aç",
                   "panoya kopyala", "parlaklığı artır", "uygulamayı aç", "bana 5 dk sonra hatırlat"],
-        "memory": ["bunu unutma", "benim adım Buğra", "aklında tut: kahveyi şekersiz içerim", "hatırla bunu"],
+        "memory": ["bunu unutma", "benim adım Tuğra", "aklında tut: kahveyi şekersiz içerim", "hatırla bunu"],
     }
 
     def test_sections(self):
