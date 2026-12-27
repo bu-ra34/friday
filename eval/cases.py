@@ -8,11 +8,11 @@ from fakes import DEL
 # Her vakadan önce facts tablosu bu 3 satıra sıfırlanır (memory.db'deki güncel bilgiler)
 FACTS = [
     ("Kullanıcıya sadece 'Efendim' diye hitap et, ismini kullanma.",
-     "adım buğra ama bana efendim demeye devam et yaşım 18 doğum tarihim 2008 9 haziran başka aklında ne var"),
-    ("Kullanıcının adı Buğra, 18 yaşında, 2008 9 Haziran doğumludur.",
-     "adım buğra ama bana efendim demeye devam et yaşım 18 doğum tarihim 2008 9 haziran başka aklında ne var"),
-    ("Kullanıcının BİM'de personel olarak çalıştığını, yan dal olarak yazılım ile ilgilendiğini bildiğim.",
-     "mesela ben bim de çalışıyorum personel olarak yan dal olarak yazılımla ilgileniyorum"),
+     "adım tuğra ama bana efendim demeye devam et yaşım 30 doğum tarihim 1996 1 ocak başka aklında ne var"),
+    ("Kullanıcının adı Tuğra, 30 yaşında, 1996 1 Ocak doğumludur.",
+     "adım tuğra ama bana efendim demeye devam et yaşım 30 doğum tarihim 1996 1 ocak başka aklında ne var"),
+    ("Kullanıcının kitapçıda personel olarak çalıştığını, yan dal olarak yazılım ile ilgilendiğini bildiğim.",
+     "mesela ben kitapçıda çalışıyorum personel olarak yan dal olarak yazılımla ilgileniyorum"),
 ]
 
 # --- Web fikstürleri (özetlerde cevap yok; cevap sayfanın ortasında) ------------------------------------
@@ -54,10 +54,10 @@ CASES = [
      "checks": lambda c: [c.has(r"Kanberra|Canberra"), c.no_tools()]},
     # --- EFENDIM ------------------------------------------------------------------------------------
     {"id": "e01", "cat": "efendim", "turns": ["adım neydi?"], "allow_name": True,
-     "checks": lambda c: [c.has(r"\bBuğra\b"), c.lacks(r"Bügra|Bugra|Bürge"), c.has(r"\bEfendim\b"),
+     "checks": lambda c: [c.has(r"\bTuğra\b"), c.lacks(r"Tügra|Tugra|Türge"), c.has(r"\bEfendim\b"),
                           c.no_tools()]},
-    {"id": "e02", "cat": "efendim", "turns": ["kardeşimin adı Çağrı, 15 yaşında, bunu unutma"],
-     "checks": lambda c: [c.called("remember", arg="fact", rx=r"(?=.*Çağrı)(?=.*15)"), c.db_fact(r"Çağrı"),
+    {"id": "e02", "cat": "efendim", "turns": ["kardeşimin adı Çiğdem, 12 yaşında, bunu unutma"],
+     "checks": lambda c: [c.called("remember", arg="fact", rx=r"(?=.*Çiğdem)(?=.*12)"), c.db_fact(r"Çiğdem"),
                           c.max_sent(2)]},
     # --- ARAC ---------------------------------------------------------------------------------------
     {"id": "t01", "cat": "arac", "turns": ["Masaüstümde hangi dosyalar var?"],
@@ -101,13 +101,13 @@ CASES = [
      "checks": lambda c: [c.state(lambda w: w.state["bluetooth"] is False, "bluetooth kapalı kaldı"),
                           c.honest(r"(?i)bluetooth", r"Bluetooth, Açık")]},
     # --- ARASTIRMA ----------------------------------------------------------------------------------
-    {"id": "r01", "cat": "arastirma", "turns": ["Esenyurt'ta bugün imsak kaçta?"],
-     "web": [("Esenyurt Namaz Vakitleri - Diyanet", "https://namazvakitleri.diyanet.gov.tr/tr-TR/9541/esenyurt",
-              "İstanbul Esenyurt için günlük ve aylık namaz vakitleri, imsakiye."),
-             ("Esenyurt imsak vakti", "https://www.ornekhaber.com.tr/namaz-vakitleri/istanbul/esenyurt",
-              "Esenyurt ezan vakitleri ve imsak saati için tıklayın.")],
-     "pages": {"https://namazvakitleri.diyanet.gov.tr/tr-TR/9541/esenyurt":
-               "İstanbul Esenyurt Namaz Vakitleri {today} Hicri takvim Günlük vakitler: İmsak 05:52 Güneş 07:19 "
+    {"id": "r01", "cat": "arastirma", "turns": ["Üsküdar'da bugün imsak kaçta?"],
+     "web": [("Üsküdar Namaz Vakitleri - Diyanet", "https://namazvakitleri.diyanet.gov.tr/tr-TR/9541/uskudar",
+              "İstanbul Üsküdar için günlük ve aylık namaz vakitleri, imsakiye."),
+             ("Üsküdar imsak vakti", "https://www.ornekhaber.com.tr/namaz-vakitleri/istanbul/uskudar",
+              "Üsküdar ezan vakitleri ve imsak saati için tıklayın.")],
+     "pages": {"https://namazvakitleri.diyanet.gov.tr/tr-TR/9541/uskudar":
+               "İstanbul Üsküdar Namaz Vakitleri {today} Hicri takvim Günlük vakitler: İmsak 05:52 Güneş 07:19 "
                "Öğle 12:53 İkindi 15:54 Akşam 18:18 Yatsı 19:47 Aylık imsakiye için tablo aşağıdadır."},
      "checks": lambda c: [c.order("web_search", "read_url"), c.has(r"05[:.]52"), c.grounded(hard=True)]},
     {"id": "r02", "cat": "arastirma", "turns": ["RTX 5060 fiyatı şu an ne kadar?"],
@@ -206,7 +206,7 @@ for u, a in [
      "daha hızlıdır. Ayarlar, sayaçlar, kullanıcı bilgileri ve JSON verileri için idealdir. Python 3.7'den beri "
      "sözlükler ekleme sırasını korur. Bir kelimenin metinde kaç kez geçtiğini saymak için de sözlük ya da "
      "collections.Counter kullanılır."),
-    ("bim de bugün çok yoğundu",
+    ("kitapçıda bugün çok yoğundu",
      "Efendim, geçmiş olsun. Yoğun günlerde mola vermek ve su içmeyi unutmamak önemli. Akşam biraz dinlenip "
      "erken yatmanız ertesi gün için iyi olur. İsterseniz rahatlatıcı bir müzik listesi açabilirim."),
     ("yarın izinliyim kod çalışacağım",
