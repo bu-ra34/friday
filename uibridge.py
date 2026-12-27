@@ -23,6 +23,7 @@ from pathlib import Path
 import automation
 import bridge
 import channels
+import claudebrain
 import codews
 import desktop
 import docs
@@ -1042,6 +1043,34 @@ def _act_effort(action, args):
     return {"ok": True, "message": f"Düşünme seviyesi '{info['label']}' olarak ayarlandı.", "data": info}
 
 
+def _act_claude(action, args):
+    """İstek nereye gitsin: FRIDAY (yerel model) / Claude (sahibin kendi Claude Code'u). Açma/kapama yalnız bu
+    bilgisayardan yapılır; telefondan yalnız açık bağlantı seçilebilir."""
+    if action == "claude_status":
+        return {"ok": True, "data": claudebrain.state()}
+    try:
+        if action == "claude_enable":
+            ui = sys.modules.get("ui")
+            if ui is not None and ui.is_remote_request():
+                return _err("Claude bağlantısı yalnız bilgisayardaki FRIDAY ekranından açılıp kapatılabilir.", 403)
+            on = args.get("enabled")
+            if not isinstance(on, bool):
+                return _err("Geçersiz istek.")
+            claudebrain.set_enabled(on, paid_ok=args.get("paid_ok") is True)
+            if on:
+                claudebrain.set_route("claude")
+            msg = "Claude bağlantısı açıldı." if on else "Claude bağlantısı kapatıldı; istekler FRIDAY'e gider."
+        else:
+            claudebrain.set_route(args.get("route"))
+            msg = "İstekler Claude'a gidecek." if claudebrain.route() == "claude" else "İstekler FRIDAY'e gidecek."
+    except claudebrain.ClaudeError as e:
+        return {**_err(e, 409), "code": e.code}
+    except ValueError as e:
+        return _err(e)
+    F.UI_EMIT({"type": "brain_route", **claudebrain.state()})
+    return {"ok": True, "message": msg, "data": claudebrain.state()}
+
+
 def _live_session():
     live = getattr(F, "LIVE", None)
     return live.get("session") if isinstance(live, dict) else None
@@ -1503,6 +1532,7 @@ _ACTION_ROUTES = {
     **{k: _act_code for k in ("code_status", "code_open", "code_symbols", "code_git", "code_tests")},
     **{k: _act_brain for k in ("brain_status", "brain_unload", "perf_mode", "auto_sleep_set")},
     **{k: _act_effort for k in ("effort_get", "effort_set", "code_mode_set", "fast_low_set")},
+    **{k: _act_claude for k in ("claude_status", "claude_enable", "claude_route")},
     **{k: _act_chats for k in ("chat_list", "chat_new", "chat_resume", "chat_rename", "chat_delete")},
     **{k: _act_mcp for k in ("mcp_list", "mcp_add", "mcp_toggle", "mcp_remove", "mcp_reload")},
     **{k: _act_rag for k in ("rag_list", "rag_search", "rag_delete")},
